@@ -811,7 +811,7 @@ kf.addEventListener('submit', async (e) => {
 // ---------------------------------------------------------------- home: pages fly in, get scanned and filed
 const homeG = new THREE.Group(); homeG.visible = false; scene.add(homeG);
 const PW = 1.7, PH = 2.34, HC = new THREE.Vector3(0, 1.38, 0.5), HSTACK = new THREE.Vector3(1.3, 0, 2.05);
-const H = { fly: 0, scan: 0, lift: 0, drop: 0, stackH: 0.12 };
+const H = { fly: 0, scan: 0, lift: 0, drop: 0, parse: 0, stackH: 0.12 };
 const pageCv = document.createElement('canvas'); pageCv.width = 560; pageCv.height = 770;
 const pg = pageCv.getContext('2d');
 const pageTex = new THREE.CanvasTexture(pageCv); pageTex.colorSpace = THREE.SRGBColorSpace; pageTex.anisotropy = 8;
@@ -837,13 +837,17 @@ let homePage = null, homeTl = null, homeK = 0, vecTimer = null;
 function makePage(k) {
   const docs = S.coll.docs.length ? S.coll.docs : [{ name: 'Your first document.pdf', pages: 12 }], r = rng(k * 7919 + 13);
   const d = docs[Math.floor(r() * docs.length)];
-  const kind = r(), table = kind < 0.32, chart = !table && kind < 0.55, scanned = r() < 0.22;
+  const scanned = r() < 0.22, tableFirst = r() < 0.5;
   const blocks = [{ x: 0.1, y: 0.09, w: 0.55, h: 0.045, kind: 'heading' }];
   let y = 0.18;
   const para = (lines) => { const h = lines * 0.022 + 0.012; blocks.push({ x: 0.1, y, w: 0.8, h, kind: 'text', lines }); y += h + 0.03; };
-  para(4 + Math.floor(r() * 4));
-  if (table) { blocks.push({ x: 0.1, y, w: 0.8, h: 0.2, kind: 'table' }); y += 0.23; }
-  if (chart) { blocks.push({ x: 0.1, y, w: 0.52, h: 0.18, kind: 'chart' }); y += 0.21; }
+  // Every sample page carries one table and one chart, so the illustration always shows both being read.
+  const table = { x: 0.1, w: 0.8, kind: 'table', rows: 4 + Math.floor(r() * 3), cols: 3 + Math.floor(r() * 2) };
+  const chart = { x: 0.1, w: 0.6, h: 0.17, kind: 'chart', line: r() < 0.4, vals: Array.from({ length: 6 }, () => 0.25 + r() * 0.6) };
+  const addTable = () => { table.y = y; table.h = 0.034 * (table.rows + 1); blocks.push(table); y += table.h + 0.035; };
+  const addChart = () => { chart.y = y; blocks.push(chart); y += chart.h + 0.04; };
+  para(3 + Math.floor(r() * 3));
+  if (tableFirst) { addTable(); addChart(); } else { addChart(); addTable(); }
   if (r() < 0.6) { blocks.push({ x: 0.1, y, w: 0.45, h: 0.032, kind: 'heading' }); y += 0.06; }
   while (y < 0.8) para(3 + Math.floor(r() * 4));
   const kept = blocks.filter((b) => b.y + b.h < 0.92);
@@ -863,14 +867,19 @@ function drawPage(p, scan) {
       g.fillStyle = p.scanned ? '#7f7b72' : '#64625c';
       for (let i = 0; i < b.lines; i++) g.fillRect(x, y + i * 0.022 * Hh + 3, i === b.lines - 1 ? w * 0.55 : w * (0.9 + ((i * 37) % 10) / 100), 6);
     } else if (b.kind === 'table') {
-      g.fillStyle = '#d9d3c4'; g.fillRect(x, y, w, h / 5);
+      const R = b.rows + 1, C = b.cols, rh = h / R, cw = w / C;
+      g.fillStyle = '#d9d3c4'; g.fillRect(x, y, w, rh);
       g.strokeStyle = '#8a877e'; g.lineWidth = 1.2;
-      for (let i = 0; i <= 5; i++) { g.beginPath(); g.moveTo(x, y + (i * h) / 5); g.lineTo(x + w, y + (i * h) / 5); g.stroke(); }
-      for (let j = 0; j <= 4; j++) { g.beginPath(); g.moveTo(x + (j * w) / 4, y); g.lineTo(x + (j * w) / 4, y + h); g.stroke(); }
-      g.fillStyle = '#64625c'; for (let i = 1; i < 5; i++) for (let j = 0; j < 4; j++) g.fillRect(x + (j * w) / 4 + 8, y + (i * h) / 5 + h / 10 - 3, w / 4 - 30 - ((i + j) % 3) * 8, 5);
+      for (let i = 0; i <= R; i++) { g.beginPath(); g.moveTo(x, y + i * rh); g.lineTo(x + w, y + i * rh); g.stroke(); }
+      for (let j = 0; j <= C; j++) { g.beginPath(); g.moveTo(x + j * cw, y); g.lineTo(x + j * cw, y + h); g.stroke(); }
+      for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) {
+        g.fillStyle = i ? '#64625c' : '#1A1C22'; g.fillRect(x + j * cw + 8, y + i * rh + rh / 2 - 3, cw - 24 - ((i + j) % 3) * 8, 5);
+      }
     } else {
       g.strokeStyle = '#64625c'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + h); g.lineTo(x + w, y + h); g.stroke();
-      g.fillStyle = '#7c8a99'; for (let i = 0; i < 6; i++) { const bh = h * (0.3 + ((i * 53) % 60) / 100); g.fillRect(x + 12 + i * (w / 6.4), y + h - bh, w / 9, bh); }
+      const pts = chartPoints(b, x, y, w, h);
+      if (b.line) { g.strokeStyle = '#7c8a99'; g.lineWidth = 2.5; g.beginPath(); pts.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py))); g.stroke(); }
+      else { g.fillStyle = '#7c8a99'; pts.forEach(([px, py]) => g.fillRect(px - w / 18, py, w / 9, y + h - py)); }
     }
   }
   // Regions found so far: everything the scan line has passed.
@@ -884,8 +893,35 @@ function drawPage(p, scan) {
     g.font = '600 11px "Mona Sans", sans-serif'; const label = LABEL[b.kind], tw = g.measureText(label).width + 10;
     g.fillStyle = strong ? '#D8F25B' : '#8FB8FF'; g.beginPath(); g.roundRect(x, y - 17, tw, 16, 4); g.fill();
     g.fillStyle = '#1A1C22'; g.fillText(label, x + 5, y - 5);
+    if (strong) parseOverlay(b, clamp((scan - (b.y + b.h)) * 2.5 + H.parse), b.x * W, b.y * Hh, b.w * W, b.h * Hh, x + w);
   }
   g.globalAlpha = 1; pageTex.needsUpdate = true;
+}
+// Bar centres or line points of a chart block, in canvas pixels.
+const chartPoints = (b, x, y, w, h) => b.vals.map((v, i) => [x + 18 + i * ((w - 36) / (b.vals.length - 1)), y + h - h * v]);
+// What the indexer pulls out of a table or chart, shown once the scan has passed it: table cells light up row by row,
+// chart values are read point by point, and a tag says what was kept.
+function parseOverlay(b, t, x, y, w, h, right) {
+  const g = pg; if (t <= 0) return;
+  let tag;
+  if (b.kind === 'table') {
+    const R = b.rows + 1, C = b.cols, lit = Math.floor(t * R * C);
+    g.fillStyle = 'rgba(147,174,31,.28)';
+    for (let k = 0; k < lit; k++) { const i = Math.floor(k / C), j = k % C; g.fillRect(x + (j * w) / C + 2, y + (i * h) / R + 2, w / C - 4, h / R - 4); }
+    tag = t < 1 ? `${lit} of ${R * C} cells` : `${b.rows} rows × ${b.cols} columns, header kept`;
+  } else {
+    const pts = chartPoints(b, x, y, w, h), shown = Math.floor(t * pts.length);
+    g.font = '600 12px "Martian Mono", monospace';
+    pts.slice(0, shown).forEach(([px, py], i) => {
+      g.fillStyle = '#93ae1f'; g.beginPath(); g.arc(px, py, 4, 0, Math.PI * 2); g.fill();
+      g.fillStyle = '#1A1C22'; g.fillText(String(Math.round(b.vals[i] * 120)), px - 8, py - 8);
+    });
+    tag = t < 1 ? `reading values ${shown}/${pts.length}` : `${pts.length} values, described in words`;
+  }
+  g.font = '600 13px "Mona Sans", sans-serif';
+  const tw = g.measureText(tag).width + 12;
+  g.fillStyle = '#1A1C22'; g.beginPath(); g.roundRect(right - tw, y - 27, tw, 19, 4); g.fill();
+  g.fillStyle = '#D8F25B'; g.fillText(tag, right - tw + 6, y - 13);
 }
 function poseHome(now) {
   const f = ease(H.fly), d = ease(H.drop);
@@ -925,9 +961,9 @@ function setOp(i, state, text) { const el = opEls[i]; el.className = 'op ' + sta
 function opText(p, i) {
   const heads = p.blocks.filter((b) => b.kind === 'heading').length, paras = p.blocks.filter((b) => b.kind === 'text').length;
   return [
-    p.scanned ? `Scanned page: OCR read ${p.lines} lines` : `Text layer read: ${fmt(p.chars)} characters`,
-    p.chart ? '1 chart described in words' : 'No charts on this page',
-    `${paras} paragraph${paras === 1 ? '' : 's'} · ${heads} heading${heads === 1 ? '' : 's'}${p.table ? ' · 1 table' : ''}${p.chart ? ' · 1 chart' : ''}, every word placed`,
+    (p.scanned ? `Scanned page: OCR read ${p.lines} lines` : `Text layer read: ${fmt(p.chars)} characters`) + ` · 1 table, ${p.table.rows + 1} × ${p.table.cols} cells`,
+    `1 ${p.chart.line ? 'line' : 'bar'} chart: ${p.chart.vals.length} values read, described in words`,
+    `${paras} paragraph${paras === 1 ? '' : 's'} · ${heads} heading${heads === 1 ? '' : 's'} · table split by row, header on each · 1 chart, every word placed`,
     `Summary card for ${midTrim(p.doc, 34)}`,
     `Topics, names and figures on page ${p.pno}`,
     '1 page vector, 384 numbers',
@@ -941,16 +977,18 @@ function vecRun(on) {
 }
 function homeCycle() {
   const p = (homePage = makePage(homeK++));
-  Object.assign(H, { fly: 0, scan: 0, lift: 0, drop: 0 }); drawPage(p, 0);
+  Object.assign(H, { fly: 0, scan: 0, lift: 0, drop: 0, parse: 0 }); drawPage(p, 0);
   $('#hp-page').textContent = `${p.doc} · page ${p.pno} of ${fmt(p.total)}`;
   opEls.forEach((_, i) => setOp(i, '', ''));
-  if (RM) { drawPage(p, 1); Object.assign(H, { fly: 1, scan: 1 }); opEls.forEach((_, i) => setOp(i, i === 1 && !p.chart ? 'skip' : 'done', opText(p, i))); return; }
+  if (RM) { Object.assign(H, { fly: 1, scan: 1, parse: 1 }); drawPage(p, 1); opEls.forEach((_, i) => setOp(i, 'done', opText(p, i))); return; }
   homeTl = gsap.timeline({ onComplete: homeCycle })
     .to(H, { fly: 1, duration: 1.0, ease: 'power3.out' })
     .call(() => setOp(0, 'run', opText(p, 0)), null, 1.0)
     .to(H, { scan: 1, duration: 2.2, ease: 'power1.inOut', onUpdate: () => drawPage(p, H.scan) }, 1.0)
-    .call(() => { setOp(0, 'done'); setOp(2, 'run', opText(p, 2)); setOp(1, p.chart ? 'run' : 'skip', opText(p, 1)); }, null, 1.7)
-    .call(() => p.chart && setOp(1, 'done'), null, 2.6)
+    // Tables and charts near the bottom finish reading after the scan line has gone.
+    .to(H, { parse: 1, duration: 0.8, ease: 'none', onUpdate: () => drawPage(p, H.scan) }, 3.2)
+    .call(() => { setOp(0, 'done'); setOp(2, 'run', opText(p, 2)); setOp(1, 'run', opText(p, 1)); }, null, 1.7)
+    .call(() => setOp(1, 'done'), null, 3.9)
     .call(() => { setOp(2, 'done'); setOp(3, 'run', opText(p, 3)); }, null, 3.2)
     .call(() => { setOp(3, 'done'); setOp(4, 'run', opText(p, 4)); }, null, 3.6)
     .call(() => { setOp(4, 'done'); setOp(5, 'run', opText(p, 5)); vecRun(true); }, null, 4.0)

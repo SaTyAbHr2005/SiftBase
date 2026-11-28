@@ -186,8 +186,8 @@ Clicking a citation chip lifts that page off the cited stack into the page reade
 | Time | Page on the left | Step on the right |
 |---|---|---|
 | 0-1.0 s | slides in from the queue off the left edge, turning to face you | waiting |
-| 1.0-3.2 s | a pencil-blue scan line passes top to bottom; each region it passes gets a box and a tag (Heading, Paragraph in pencil blue; Table, Chart in highlighter) | 1/7 Reading pages (text layer or OCR), then 2/7 charts (or skipped), 3/7 Checking every word |
-| 3.2-4.0 s | page holds | 4/7 Document summaries, 5/7 Page summaries |
+| 1.0-3.2 s | a pencil-blue scan line passes top to bottom; each region it passes gets a box and a tag (Heading, Paragraph in pencil blue; Table, Chart in highlighter). Every sample page has one table and one chart: once the line passes, the table's cells light up row by row ("12 of 20 cells", then "4 rows × 4 columns, header kept") and the chart's values are read point by point, each shown above its bar or point ("reading values 3/6", then "6 values, described in words") | 1/7 Reading pages (text layer or OCR, with the table's cell count), then 2/7 the chart read and described, 3/7 Checking every word (table split by row, header on each) |
+| 3.2-4.0 s | page holds while tables and charts near the bottom finish reading | 4/7 Document summaries, 5/7 Page summaries |
 | 4.0-5.1 s | its passages lift off as paper strips (highlighter for tables and charts) and fly right, towards the panel | 6/7 Search vectors, bars moving |
 | 5.1-6.0 s | the page tips flat and drops onto the index pile, which grows | 7/7 Saving the index |
 
