@@ -834,38 +834,121 @@ const hStrips = instanced(stripGeo, sheetMat, 16); scene.remove(hStrips); homeG.
 const qpos = (i) => new THREE.Vector3(-3.3 - i * 0.62, 1.42 + i * 0.04, -0.1 - i * 0.45);
 let homePage = null, homeTl = null, homeK = 0, vecTimer = null;
 
+// The opening illustration draws a made-up page in one of the file types the indexer reads, with a generic name, so it
+// fits whatever collection is open. Each page mixes text, tables and charts in one of five ways, drawn from a shuffled
+// bag so the mix changes from page to page.
+const FORMATS = {
+  report: { name: 'report.pdf', unit: 'page', pages: [10, 120], mixes: ['text', 'text+chart', 'text+table', 'chart+table', 'all'] },
+  paper: { name: 'paper.pdf', unit: 'page', pages: [6, 30], mixes: ['text', 'text+chart', 'text+table', 'all'] },
+  memo: { name: 'memo.docx', unit: 'page', pages: [2, 14], mixes: ['text', 'text+chart', 'text+table', 'all'] },
+  slides: { name: 'slides.pptx', unit: 'slide', pages: [8, 40], mixes: ['text', 'text+chart', 'text+table', 'chart+table'] },
+  sheet: { name: 'sheet.xlsx', unit: 'sheet', pages: [1, 6], mixes: ['text+table', 'chart+table'] },
+  scan: { name: 'scan.png', unit: 'image', pages: [1, 1], mixes: ['text', 'text+table'] },
+  notes: { name: 'notes.md', unit: 'page', pages: [1, 5], mixes: ['text', 'text+table'] },
+};
+const MIXES = ['text', 'text+chart', 'text+table', 'chart+table', 'all'];
+const CHART_NAME = { bar: 'bar chart', line: 'line chart', area: 'area chart', stacked: 'stacked bar chart', hbar: 'horizontal bar chart',
+  pie: 'pie chart', donut: 'donut chart', scatter: 'scatter plot' };
+const FORMULAS = ['y = Σ wᵢ xᵢ + b', 'σ² = E[(X − μ)²]', 'f(t) = a · e^(−λt)', 'P(A|B) = P(B|A) P(A) / P(B)'];
+let mixBag = [], lastMix = '';
+function nextMix() {
+  if (!mixBag.length) { mixBag = [...MIXES].sort(() => Math.random() - 0.5); if (mixBag[0] === lastMix) mixBag.push(mixBag.shift()); }
+  return (lastMix = mixBag.shift());
+}
 function makePage(k) {
-  const docs = S.coll.docs.length ? S.coll.docs : [{ name: 'Your first document.pdf', pages: 12 }], r = rng(k * 7919 + 13);
-  const d = docs[Math.floor(r() * docs.length)];
-  const scanned = r() < 0.22, tableFirst = r() < 0.5;
-  const blocks = [{ x: 0.1, y: 0.09, w: 0.55, h: 0.045, kind: 'heading' }];
-  let y = 0.18;
-  const para = (lines) => { const h = lines * 0.022 + 0.012; blocks.push({ x: 0.1, y, w: 0.8, h, kind: 'text', lines }); y += h + 0.03; };
-  // Every sample page carries one table and one chart, so the illustration always shows both being read.
-  const table = { x: 0.1, w: 0.8, kind: 'table', rows: 4 + Math.floor(r() * 3), cols: 3 + Math.floor(r() * 2) };
-  const chart = { x: 0.1, w: 0.6, h: 0.17, kind: 'chart', line: r() < 0.4, vals: Array.from({ length: 6 }, () => 0.25 + r() * 0.6) };
-  const addTable = () => { table.y = y; table.h = 0.034 * (table.rows + 1); blocks.push(table); y += table.h + 0.035; };
-  const addChart = () => { chart.y = y; blocks.push(chart); y += chart.h + 0.04; };
-  para(3 + Math.floor(r() * 3));
-  if (tableFirst) { addTable(); addChart(); } else { addChart(); addTable(); }
-  if (r() < 0.6) { blocks.push({ x: 0.1, y, w: 0.45, h: 0.032, kind: 'heading' }); y += 0.06; }
-  while (y < 0.8) para(3 + Math.floor(r() * 4));
-  const kept = blocks.filter((b) => b.y + b.h < 0.92);
-  return { doc: d.name, total: d.pages, pno: 1 + Math.floor(r() * d.pages), table, chart, scanned, blocks: kept,
+  const r = rng(k * 7919 + 13), pick = (a) => a[Math.floor(r() * a.length)], int = (a, b) => a + Math.floor(r() * (b - a + 1));
+  const mix = nextMix(), f = pick(Object.keys(FORMATS).filter((key) => FORMATS[key].mixes.includes(mix))), F = FORMATS[f];
+  const text = mix === 'all' || mix.startsWith('text'), hasT = mix === 'all' || mix.includes('table'), hasC = mix === 'all' || mix.includes('chart');
+  const blocks = [];
+  let frame = null;
+  // A column is a cursor: put() places a block at its y and moves it down.
+  const col = (x, w, y) => ({ x, w, y });
+  const put = (c, b, h) => { b.x ??= c.x; b.w ??= c.w; b.y = c.y; if (h != null) b.h = h; blocks.push(b); c.y += b.h + 0.035; return b; };
+  const para = (c, lines) => put(c, { kind: 'text', lines }, lines * 0.022 + 0.012);
+  const list = (c, lines, w) => put(c, { kind: 'list', lines, w }, lines * 0.026 + 0.01);
+  const table = (c, rows, cols) => { const t = { kind: 'table', rows: rows ?? int(3, 5), cols: cols ?? int(3, 4) }; return put(c, t, 0.032 * (t.rows + 1)); };
+  const chart = (c, w, h) => {
+    const type = pick(Object.keys(CHART_NAME)), n = { scatter: 9, pie: int(4, 5), donut: int(4, 5), hbar: 5, stacked: 5 }[type] ?? 6;
+    const vals = () => Array.from({ length: n }, () => 0.25 + r() * 0.6);
+    return put(c, { kind: 'chart', type, w, vals: vals(), vals2: vals() }, h);
+  };
+  if (f === 'paper') {
+    const top = col(0.15, 0.7, 0.08);
+    put(top, { kind: 'heading' }, 0.04);
+    put(top, { kind: 'text', lines: 1, x: 0.3, w: 0.4 }, 0.034);
+    put(top, { kind: 'text', lines: 4, x: 0.1, w: 0.8 }, 4 * 0.022 + 0.012);
+    const L = col(0.1, 0.38, top.y), R = col(0.52, 0.38, top.y);
+    para(L, int(4, 6)); put(L, { kind: 'formula', expr: pick(FORMULAS) }, 0.05);
+    if (hasT) table(R, int(3, 4), 3);
+    if (hasC) chart(R, 0.38, 0.15);
+    while (L.y < 0.8) para(L, int(4, 7));
+    while (R.y < 0.8) para(R, int(4, 7));
+  } else if (f === 'slides') {
+    frame = { x: 0.06, y: 0.3, w: 0.88, h: 0.36 };
+    const T = col(frame.x + 0.04, frame.w - 0.08, frame.y + 0.035);
+    put(T, { kind: 'heading', w: 0.5 }, 0.035);
+    const half = (frame.w - 0.12) / 2, L = col(frame.x + 0.04, half, T.y), R = col(frame.x + 0.08 + half, half, T.y);
+    if (mix === 'text') list(L, 5, frame.w - 0.08);
+    else {
+      if (mix === 'chart+table') chart(L, half, 0.17); else list(L, 4);
+      if (hasT) table(R, 3, 3); else chart(R, half, 0.17);
+    }
+  } else if (f === 'sheet') {
+    const c = col(0.1, 0.8, 0.09);
+    put(c, { kind: 'heading', w: 0.3 }, 0.035);
+    table(c, int(7, 9), int(4, 5));
+    if (hasC) chart(c, 0.6, 0.17);
+  } else {
+    const c = col(0.1, 0.8, 0.09);
+    put(c, { kind: 'heading', w: 0.55 }, 0.045);
+    if (text) para(c, int(3, 5));
+    if (f === 'memo' && text) list(c, int(3, 4));
+    const pieces = [];
+    if (hasT) pieces.push(() => table(c));
+    if (hasC) pieces.push(() => chart(c, 0.6, 0.17));
+    if (r() < 0.5) pieces.reverse();
+    pieces.forEach((fn) => fn());
+    if (text) { if (r() < 0.6) put(c, { kind: 'heading', w: 0.45 }, 0.032); while (c.y < 0.8) para(c, int(3, 6)); }
+  }
+  const kept = blocks.filter((b) => b.y + b.h < 0.92), total = int(...F.pages);
+  return { doc: F.name, format: f, unit: F.unit, mix, total, pno: int(1, total), frame, grid: f === 'sheet',
+    scanned: f === 'scan' || (f === 'report' && r() < 0.2), blocks: kept,
+    table: kept.find((b) => b.kind === 'table'), chart: kept.find((b) => b.kind === 'chart'),
     chars: kept.reduce((a, b) => a + (b.lines || 2) * 86, 0), lines: kept.reduce((a, b) => a + (b.lines || 1), 0) };
 }
-const LABEL = { heading: 'Heading', text: 'Paragraph', table: 'Table', chart: 'Chart' };
+const LABEL = { heading: 'Heading', text: 'Paragraph', list: 'List', formula: 'Formula', table: 'Table', chart: 'Chart' };
+const PAL = ['#7c8a99', '#b5a88a', '#9aa77a', '#c48f7a', '#8d86a8'];
 function drawPage(p, scan) {
   const g = pg, W = pageCv.width, Hh = pageCv.height;
-  g.globalAlpha = 1; g.fillStyle = p.scanned ? '#E4DFD1' : '#EEE9DD'; g.fillRect(0, 0, W, Hh);
+  g.globalAlpha = 1; g.fillStyle = p.scanned ? '#E4DFD1' : p.frame ? '#D8D3C7' : '#EEE9DD'; g.fillRect(0, 0, W, Hh);
+  if (p.grid) {
+    g.strokeStyle = '#d9d3c6'; g.lineWidth = 1; g.fillStyle = '#a19d92'; g.font = '500 10px "Martian Mono", monospace';
+    for (let y = 50; y < Hh - 40; y += 22) { g.beginPath(); g.moveTo(28, y); g.lineTo(W - 20, y); g.stroke(); }
+    for (let x = 28, i = 0; x < W - 20; x += 72, i++) { g.beginPath(); g.moveTo(x, 50); g.lineTo(x, Hh - 40); g.stroke(); g.fillText('ABCDEFG'[i], x + 32, 46); }
+  }
+  if (p.frame) {
+    const { x, y, w, h } = p.frame;
+    g.fillStyle = 'rgba(26,28,34,.18)'; g.fillRect(x * W + 6, y * Hh + 8, w * W, h * Hh);
+    g.fillStyle = '#F6F3EC'; g.fillRect(x * W, y * Hh, w * W, h * Hh);
+    g.fillStyle = '#7c8a99'; g.fillRect(x * W, y * Hh, 8, h * Hh);
+  }
+  const bg = p.scanned ? '#E4DFD1' : p.frame ? '#F6F3EC' : '#EEE9DD';
   g.fillStyle = '#8a877e'; g.font = '500 12px "Martian Mono", monospace';
-  g.fillText(midTrim(p.doc, 44), W * 0.1, 32); g.fillText('p' + p.pno, W * 0.84, Hh - 26);
+  g.fillText(midTrim(p.doc, 44), W * 0.1, 32); g.fillText((p.unit === 'page' ? 'p' : p.unit + ' ') + p.pno, W * 0.8, Hh - 26);
   for (const b of p.blocks) {
     const x = b.x * W, y = b.y * Hh, w = b.w * W, h = b.h * Hh;
     if (b.kind === 'heading') { g.fillStyle = '#1A1C22'; g.fillRect(x, y, w, h * 0.7); }
     else if (b.kind === 'text') {
       g.fillStyle = p.scanned ? '#7f7b72' : '#64625c';
-      for (let i = 0; i < b.lines; i++) g.fillRect(x, y + i * 0.022 * Hh + 3, i === b.lines - 1 ? w * 0.55 : w * (0.9 + ((i * 37) % 10) / 100), 6);
+      for (let i = 0; i < b.lines; i++) g.fillRect(x, y + i * 0.022 * Hh + 3, i === b.lines - 1 && b.lines > 1 ? w * 0.55 : w * (0.9 + ((i * 37) % 10) / 100), 6);
+    } else if (b.kind === 'list') {
+      g.fillStyle = '#64625c';
+      for (let i = 0; i < b.lines; i++) { const ly = y + i * 0.026 * Hh + 6; g.beginPath(); g.arc(x + 4, ly + 3, 3, 0, Math.PI * 2); g.fill(); g.fillRect(x + 16, ly, (w - 16) * (0.55 + ((i * 29) % 40) / 100), 6); }
+    } else if (b.kind === 'formula') {
+      g.fillStyle = '#1A1C22'; g.font = 'italic 20px "Times New Roman", serif';
+      const fw = g.measureText(b.expr).width, size = Math.min(20, Math.floor((20 * w) / fw)); // shrink to fit narrow columns
+      g.font = `italic ${size}px "Times New Roman", serif`;
+      g.fillText(b.expr, x + Math.max(0, (w - g.measureText(b.expr).width) / 2), y + h * 0.7);
     } else if (b.kind === 'table') {
       const R = b.rows + 1, C = b.cols, rh = h / R, cw = w / C;
       g.fillStyle = '#d9d3c4'; g.fillRect(x, y, w, rh);
@@ -873,14 +956,9 @@ function drawPage(p, scan) {
       for (let i = 0; i <= R; i++) { g.beginPath(); g.moveTo(x, y + i * rh); g.lineTo(x + w, y + i * rh); g.stroke(); }
       for (let j = 0; j <= C; j++) { g.beginPath(); g.moveTo(x + j * cw, y); g.lineTo(x + j * cw, y + h); g.stroke(); }
       for (let i = 0; i < R; i++) for (let j = 0; j < C; j++) {
-        g.fillStyle = i ? '#64625c' : '#1A1C22'; g.fillRect(x + j * cw + 8, y + i * rh + rh / 2 - 3, cw - 24 - ((i + j) % 3) * 8, 5);
+        g.fillStyle = i ? '#64625c' : '#1A1C22'; g.fillRect(x + j * cw + 8, y + i * rh + rh / 2 - 3, Math.max(10, cw - 24 - ((i + j) % 3) * 8), 5);
       }
-    } else {
-      g.strokeStyle = '#64625c'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + h); g.lineTo(x + w, y + h); g.stroke();
-      const pts = chartPoints(b, x, y, w, h);
-      if (b.line) { g.strokeStyle = '#7c8a99'; g.lineWidth = 2.5; g.beginPath(); pts.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py))); g.stroke(); }
-      else { g.fillStyle = '#7c8a99'; pts.forEach(([px, py]) => g.fillRect(px - w / 18, py, w / 9, y + h - py)); }
-    }
+    } else drawChart(b, x, y, w, h, bg);
   }
   // Regions found so far: everything the scan line has passed.
   for (const b of p.blocks) {
@@ -893,32 +971,75 @@ function drawPage(p, scan) {
     g.font = '600 11px "Mona Sans", sans-serif'; const label = LABEL[b.kind], tw = g.measureText(label).width + 10;
     g.fillStyle = strong ? '#D8F25B' : '#8FB8FF'; g.beginPath(); g.roundRect(x, y - 17, tw, 16, 4); g.fill();
     g.fillStyle = '#1A1C22'; g.fillText(label, x + 5, y - 5);
-    if (strong) parseOverlay(b, clamp((scan - (b.y + b.h)) * 2.5 + H.parse), b.x * W, b.y * Hh, b.w * W, b.h * Hh, x + w);
+    if (strong) parseOverlay(b, clamp((scan - (b.y + b.h)) * 2.5 + H.parse), b.x * W, b.y * Hh, b.w * W, b.h * Hh, x + w, x + tw + 6);
   }
   g.globalAlpha = 1; pageTex.needsUpdate = true;
 }
-// Bar centres or line points of a chart block, in canvas pixels.
-const chartPoints = (b, x, y, w, h) => b.vals.map((v, i) => [x + 18 + i * ((w - 36) / (b.vals.length - 1)), y + h - h * v]);
+function drawChart(b, x, y, w, h, bg) {
+  const g = pg, pts = chartPoints(b, x, y, w, h);
+  if (b.type === 'pie' || b.type === 'donut') {
+    const tot = b.vals.reduce((s, v) => s + v, 0), cx = x + h / 2, cy = y + h / 2;
+    let a = -Math.PI / 2;
+    b.vals.forEach((v, i) => { const da = (v / tot) * Math.PI * 2; g.fillStyle = PAL[i % 5]; g.beginPath(); g.moveTo(cx, cy); g.arc(cx, cy, h / 2, a, a + da); g.closePath(); g.fill(); a += da; });
+    if (b.type === 'donut') { g.fillStyle = bg; g.beginPath(); g.arc(cx, cy, h * 0.24, 0, Math.PI * 2); g.fill(); }
+    const room = w - h - 46; // legend beside the pie, only as wide as the block allows
+    if (room > 16) b.vals.forEach((_, i) => { g.fillStyle = PAL[i % 5]; g.fillRect(x + h + 18, y + 10 + i * 20, 11, 11); g.fillStyle = '#64625c'; g.fillRect(x + h + 36, y + 13 + i * 20, Math.min(room, 46 + ((i * 23) % 34)), 5); });
+    return;
+  }
+  g.strokeStyle = '#64625c'; g.lineWidth = 1.5; g.beginPath(); g.moveTo(x, y); g.lineTo(x, y + h); g.lineTo(x + w, y + h); g.stroke();
+  const bw = w / 9;
+  if (b.type === 'bar') { g.fillStyle = PAL[0]; pts.forEach(([px, py]) => g.fillRect(px - bw / 2, py, bw, y + h - py)); }
+  else if (b.type === 'stacked') pts.forEach(([px, py], i) => {
+    const low = (y + h - py) * b.vals2[i];
+    g.fillStyle = PAL[0]; g.fillRect(px - bw / 2, y + h - low, bw, low); g.fillStyle = PAL[1]; g.fillRect(px - bw / 2, py, bw, y + h - py - low);
+  });
+  else if (b.type === 'hbar') { const rh = (h / b.vals.length) * 0.6; g.fillStyle = PAL[0]; pts.forEach(([px, py]) => g.fillRect(x + 1, py - rh / 2, px - x - 1, rh)); }
+  else if (b.type === 'scatter') { g.fillStyle = PAL[0]; pts.forEach(([px, py]) => { g.beginPath(); g.arc(px, py, 4.5, 0, Math.PI * 2); g.fill(); }); }
+  else {
+    if (b.type === 'area') {
+      g.fillStyle = 'rgba(124,138,153,.45)'; g.beginPath(); g.moveTo(pts[0][0], y + h);
+      pts.forEach(([px, py]) => g.lineTo(px, py)); g.lineTo(pts[pts.length - 1][0], y + h); g.closePath(); g.fill();
+    }
+    g.strokeStyle = PAL[0]; g.lineWidth = 2.5; g.beginPath(); pts.forEach(([px, py], i) => (i ? g.lineTo(px, py) : g.moveTo(px, py))); g.stroke();
+  }
+}
+// The points the chart reading visits, in canvas pixels, each with the value it reads: bar tops, line points,
+// bar ends, slice centres or scatter dots.
+function chartPoints(b, x, y, w, h) {
+  const n = b.vals.length, val = (v) => String(Math.round(v * 120));
+  if (b.type === 'pie' || b.type === 'donut') {
+    const tot = b.vals.reduce((s, v) => s + v, 0), cx = x + h / 2, cy = y + h / 2, rr = h * (b.type === 'donut' ? 0.37 : 0.3);
+    let a = -Math.PI / 2;
+    return b.vals.map((v) => { const mid = a + (v / tot) * Math.PI; a += (v / tot) * Math.PI * 2; return [cx + Math.cos(mid) * rr, cy + Math.sin(mid) * rr, Math.round((v / tot) * 100) + '%']; });
+  }
+  if (b.type === 'hbar') return b.vals.map((v, i) => [x + 6 + (w - 12) * v, y + (h / n) * (i + 0.5), val(v)]);
+  if (b.type === 'scatter') return b.vals.map((v, i) => [x + 12 + (w - 24) * ((b.vals2[i] - 0.2) / 0.7), y + h - h * v, '']);
+  return b.vals.map((v, i) => [x + 18 + i * ((w - 36) / (n - 1)), y + h - h * v, val(v)]);
+}
+const chartUnit = (b) => (b.type === 'pie' || b.type === 'donut' ? 'slice' : b.type === 'scatter' ? 'point' : 'value');
 // What the indexer pulls out of a table or chart, shown once the scan has passed it: table cells light up row by row,
 // chart values are read point by point, and a tag says what was kept.
-function parseOverlay(b, t, x, y, w, h, right) {
+function parseOverlay(b, t, x, y, w, h, right, left) {
   const g = pg; if (t <= 0) return;
-  let tag;
+  let tag, short;
   if (b.kind === 'table') {
     const R = b.rows + 1, C = b.cols, lit = Math.floor(t * R * C);
     g.fillStyle = 'rgba(147,174,31,.28)';
     for (let k = 0; k < lit; k++) { const i = Math.floor(k / C), j = k % C; g.fillRect(x + (j * w) / C + 2, y + (i * h) / R + 2, w / C - 4, h / R - 4); }
     tag = t < 1 ? `${lit} of ${R * C} cells` : `${b.rows} rows × ${b.cols} columns, header kept`;
+    short = t < 1 ? `${lit}/${R * C} cells` : `${b.rows} × ${b.cols}, header kept`;
   } else {
-    const pts = chartPoints(b, x, y, w, h), shown = Math.floor(t * pts.length);
+    const pts = chartPoints(b, x, y, w, h), shown = Math.floor(t * pts.length), unit = chartUnit(b) + 's';
     g.font = '600 12px "Martian Mono", monospace';
-    pts.slice(0, shown).forEach(([px, py], i) => {
+    pts.slice(0, shown).forEach(([px, py, label]) => {
       g.fillStyle = '#93ae1f'; g.beginPath(); g.arc(px, py, 4, 0, Math.PI * 2); g.fill();
-      g.fillStyle = '#1A1C22'; g.fillText(String(Math.round(b.vals[i] * 120)), px - 8, py - 8);
+      if (label) { g.fillStyle = '#1A1C22'; g.fillText(label, px - 8, py - 8); }
     });
-    tag = t < 1 ? `reading values ${shown}/${pts.length}` : `${pts.length} values, described in words`;
+    tag = t < 1 ? `reading ${unit} ${shown}/${pts.length}` : `${pts.length} ${unit}, described in words`;
+    short = t < 1 ? `${unit} ${shown}/${pts.length}` : `${pts.length} ${unit} read`;
   }
   g.font = '600 13px "Mona Sans", sans-serif';
+  if (g.measureText(tag).width + 12 > right - left) tag = short; // narrow block: keep clear of the region's own label
   const tw = g.measureText(tag).width + 12;
   g.fillStyle = '#1A1C22'; g.beginPath(); g.roundRect(right - tw, y - 27, tw, 19, 4); g.fill();
   g.fillStyle = '#D8F25B'; g.fillText(tag, right - tw + 6, y - 13);
@@ -959,11 +1080,16 @@ opsEl.innerHTML = OPS.map((n, i) => `<li class="op" data-i="${i}"><span class="n
 const opEls = [...opsEl.children];
 function setOp(i, state, text) { const el = opEls[i]; el.className = 'op ' + state; if (text != null) el.querySelector('small').textContent = text; }
 function opText(p, i) {
-  const heads = p.blocks.filter((b) => b.kind === 'heading').length, paras = p.blocks.filter((b) => b.kind === 'text').length;
+  const n = (kind) => p.blocks.filter((b) => b.kind === kind).length, s = (k, word) => (k ? `${k} ${word}${k === 1 ? '' : 's'}` : '');
+  const read = p.format === 'sheet' ? 'Sheet read' : p.format === 'notes' ? `Plain text read: ${fmt(p.chars)} characters`
+    : p.format === 'slides' ? `Slide text read: ${fmt(p.chars)} characters`
+    : p.scanned ? `Scanned ${p.format === 'scan' ? 'image' : 'page'}: OCR read ${p.lines} lines` : `Text layer read: ${fmt(p.chars)} characters`;
+  const c = p.chart, parts = [s(n('heading'), 'heading'), s(n('text'), 'paragraph'), s(n('list'), 'list'), s(n('formula'), 'formula'),
+    p.table && 'table split by row, header on each', c && '1 chart'].filter(Boolean);
   return [
-    (p.scanned ? `Scanned page: OCR read ${p.lines} lines` : `Text layer read: ${fmt(p.chars)} characters`) + ` · 1 table, ${p.table.rows + 1} × ${p.table.cols} cells`,
-    `1 ${p.chart.line ? 'line' : 'bar'} chart: ${p.chart.vals.length} values read, described in words`,
-    `${paras} paragraph${paras === 1 ? '' : 's'} · ${heads} heading${heads === 1 ? '' : 's'} · table split by row, header on each · 1 chart, every word placed`,
+    read + (p.table ? ` · 1 table, ${p.table.rows + 1} × ${p.table.cols} cells` : ''),
+    c ? `1 ${CHART_NAME[c.type]}: ${c.vals.length} ${chartUnit(c)}s read, described in words` : 'No charts on this page',
+    `${parts.join(' · ')}, every word placed`,
     `Summary card for ${midTrim(p.doc, 34)}`,
     `Topics, names and figures on page ${p.pno}`,
     '1 page vector, 384 numbers',
@@ -978,17 +1104,17 @@ function vecRun(on) {
 function homeCycle() {
   const p = (homePage = makePage(homeK++));
   Object.assign(H, { fly: 0, scan: 0, lift: 0, drop: 0, parse: 0 }); drawPage(p, 0);
-  $('#hp-page').textContent = `${p.doc} · page ${p.pno} of ${fmt(p.total)}`;
+  $('#hp-page').textContent = `${p.doc} · ${p.unit} ${p.pno} of ${fmt(p.total)}`;
   opEls.forEach((_, i) => setOp(i, '', ''));
-  if (RM) { Object.assign(H, { fly: 1, scan: 1, parse: 1 }); drawPage(p, 1); opEls.forEach((_, i) => setOp(i, 'done', opText(p, i))); return; }
+  if (RM) { Object.assign(H, { fly: 1, scan: 1, parse: 1 }); drawPage(p, 1); opEls.forEach((_, i) => setOp(i, i === 1 && !p.chart ? 'skip' : 'done', opText(p, i))); return; }
   homeTl = gsap.timeline({ onComplete: homeCycle })
     .to(H, { fly: 1, duration: 1.0, ease: 'power3.out' })
     .call(() => setOp(0, 'run', opText(p, 0)), null, 1.0)
     .to(H, { scan: 1, duration: 2.2, ease: 'power1.inOut', onUpdate: () => drawPage(p, H.scan) }, 1.0)
     // Tables and charts near the bottom finish reading after the scan line has gone.
     .to(H, { parse: 1, duration: 0.8, ease: 'none', onUpdate: () => drawPage(p, H.scan) }, 3.2)
-    .call(() => { setOp(0, 'done'); setOp(2, 'run', opText(p, 2)); setOp(1, 'run', opText(p, 1)); }, null, 1.7)
-    .call(() => setOp(1, 'done'), null, 3.9)
+    .call(() => { setOp(0, 'done'); setOp(2, 'run', opText(p, 2)); setOp(1, p.chart ? 'run' : 'skip', opText(p, 1)); }, null, 1.7)
+    .call(() => p.chart && setOp(1, 'done'), null, 3.9)
     .call(() => { setOp(2, 'done'); setOp(3, 'run', opText(p, 3)); }, null, 3.2)
     .call(() => { setOp(3, 'done'); setOp(4, 'run', opText(p, 4)); }, null, 3.6)
     .call(() => { setOp(4, 'done'); setOp(5, 'run', opText(p, 5)); vecRun(true); }, null, 4.0)
