@@ -1078,7 +1078,10 @@ const OPS = ['Reading pages', 'Summarising charts', 'Checking every word', 'Docu
 const opsEl = $('#ops');
 opsEl.innerHTML = OPS.map((n, i) => `<li class="op" data-i="${i}"><span class="n">${i + 1}/7</span><div><b>${n}</b><small></small>${i === 5 ? `<div class="vec">${'<i></i>'.repeat(48)}</div>` : ''}</div><span class="st"></span></li>`).join('');
 const opEls = [...opsEl.children];
-function setOp(i, state, text) { const el = opEls[i]; el.className = 'op ' + state; if (text != null) el.querySelector('small').textContent = text; }
+function setOp(i, state, text) {
+  const el = opEls[i]; el.className = 'op ' + state;
+  if (text != null) { const s = el.querySelector('small'); s.textContent = text; s.title = text; } // one line on screen; the tooltip has it all
+}
 function opText(p, i) {
   const n = (kind) => p.blocks.filter((b) => b.kind === kind).length, s = (k, word) => (k ? `${k} ${word}${k === 1 ? '' : 's'}` : '');
   const read = p.format === 'sheet' ? 'Sheet read' : p.format === 'notes' ? `Plain text read: ${fmt(p.chars)} characters`

@@ -97,25 +97,32 @@ main{position:relative;overflow:hidden}
 .cta p{color:var(--text-2)}
 .cta .hp-actions{justify-content:center}
 .home-panel{position:absolute;top:var(--gap);right:var(--gap);bottom:var(--gap);width:min(46%,620px);display:flex;flex-direction:column;overflow:hidden;z-index:3}
-.hp-scroll{flex:1;overflow:auto}
-.hp-head{padding:26px 28px 22px;border-bottom:1px solid var(--line)}
-.hp-head h1{font:760 44px/44px var(--disp);font-stretch:118%;letter-spacing:-.02em;text-wrap:balance}
-.hp-head p{margin-top:10px;color:var(--text-2)}
-.hp-actions{display:flex;gap:10px;margin-top:20px}
+/* The panel never scrolls: spacing shrinks with the window height so all seven steps stay in view. */
+.hp-scroll,.hp-scroll>div{flex:1;min-height:0;display:flex;flex-direction:column}
+.hp-head{padding:clamp(14px,2.4vh,26px) 28px clamp(12px,2vh,22px);border-bottom:1px solid var(--line)}
+.hp-head h1{font:760 clamp(30px,4.2vh,44px)/1 var(--disp);font-stretch:118%;letter-spacing:-.02em;text-wrap:balance}
+.hp-head p{margin-top:clamp(6px,1vh,10px);color:var(--text-2)}
+.hp-actions{display:flex;gap:10px;margin-top:clamp(10px,1.9vh,20px)}
 .stats{display:grid;grid-template-columns:repeat(4,1fr);border-bottom:1px solid var(--line)}
-.stats div{padding:16px 0 16px 28px}
+.stats div{padding:clamp(8px,1.5vh,16px) 0 clamp(8px,1.5vh,16px) 28px}
 .stats div+div{border-left:1px solid var(--line);padding-left:18px}
 .stats b{display:block;font:700 24px/28px var(--disp);font-stretch:112%;font-variant-numeric:tabular-nums}
 .stats span{display:block;margin-top:2px;color:var(--text-3);font-size:12px}
-.now{padding:20px 28px 6px;display:flex;flex-direction:column;gap:4px}
+.now{padding:clamp(10px,1.9vh,20px) 28px 6px;display:flex;flex-direction:column;gap:4px}
 .now h2{font:650 15px/20px var(--disp);font-stretch:100%}
 .now .mono{color:var(--text-2);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:100%}
 .note{padding:0 28px 12px;color:var(--text-3);font-size:12px;line-height:17px}
-.ops{list-style:none;padding:0 16px 22px;display:flex;flex-direction:column;gap:2px}
-.op{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:center;padding:10px 12px;border-radius:10px;transition:background .35s var(--ease),opacity .35s var(--ease)}
+@media (max-height:860px){.note{display:none}}
+/* Short windows: only the running step keeps its one-line description, so all seven names still fit. */
+@media (max-height:800px){.op small,.op .vec{display:none}.op.run small{display:block}.stats b{font-size:20px;line-height:24px}}
+/* The window's minimum height (700 px, main.js): drop the two least needed lines. */
+@media (max-height:740px){.hp-head p,.now h2{display:none}.op b{line-height:17px}}
+.ops{list-style:none;padding:0 16px clamp(8px,2vh,22px);display:flex;flex-direction:column;gap:2px;min-height:0}
+.op{display:grid;grid-template-columns:44px 1fr auto;gap:10px;align-items:center;padding:clamp(3px,0.9vh,10px) 12px;border-radius:10px;transition:background .35s var(--ease),opacity .35s var(--ease)}
+.op>div{min-width:0}
 .op .n{font:500 11px/1 var(--mono);font-stretch:87.5%;color:var(--text-3)}
 .op b{display:block;font-weight:600;font-size:14px;line-height:19px}
-.op small{display:block;color:var(--text-3);font-size:12.5px;line-height:17px;min-height:17px}
+.op small{display:block;color:var(--text-3);font-size:12.5px;line-height:17px;min-height:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .op .st{width:20px;height:20px;border-radius:50%;border:1.5px solid var(--line);display:grid;place-items:center;transition:all .3s var(--ease)}
 .op.run{background:var(--raised);box-shadow:var(--edge)}
 .op.run small{color:var(--text-2)}
@@ -125,7 +132,7 @@ main{position:relative;overflow:hidden}
 .op.skip{opacity:.45}
 .op.skip .st{border-style:dashed}
 @keyframes spin{to{transform:rotate(360deg)}}
-.vec{display:flex;gap:2px;align-items:flex-end;height:22px;margin-top:6px}
+.vec{display:flex;gap:2px;align-items:flex-end;height:clamp(10px,2vh,22px);margin-top:4px}
 .vec i{width:4px;border-radius:1px;background:var(--pencil);height:30%;transition:height .18s var(--ease)}
 .op:not(.run):not(.done) .vec{display:none}
 .op.done .vec i{background:var(--text-3)}
