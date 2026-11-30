@@ -185,6 +185,7 @@ def test_failed_claim_check_batch_removes_only_its_claims(tmp_path):
         return {"verdicts":[{"claim_id":i,"verdict":"supported"} for i in ids]}
     draft,report=verify_answer(FakeLLM(respond),AnswerDraft(claims,"answered"),numbered,settings(tmp_path))
     # 12 claims fail, halves of 6, the half with c1 fails again, its quarters of 3: only c1's quarter is lost
+    # (a schema failure is not retried again; only provider failures get the extra retry)
     assert report["accepted"]==9 and "1 claim-check batches failed" in draft.limitations
 
 

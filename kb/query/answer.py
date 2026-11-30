@@ -310,7 +310,8 @@ def _source_wording(text,quotes,query,longest=600,summary=False):
 
 def _call_split(llm,ctx,name,system,payloads,limit,split,rounds=2):
     """Split a schema/truncation failure into halves and retry them; a half that fails the same way splits again,
-    at most `rounds` levels deep (halves, then quarters). Never retry budget or transport failures.
+    at most `rounds` levels deep (halves, then quarters). Never retries budget or transport failures itself; the
+    claim check (verify_answer) retries a provider failure once, in halves.
     Private retry state stays local. Returns (payload sent, result) pairs in payload order.
     """
     return [pair for group in _split_groups(llm,ctx,name,system,payloads,limit,split,rounds) for pair in group]
@@ -989,8 +990,17 @@ def verify_answer(llm,draft,numbered,settings,*,ctx=None,query=""):
         g=p["_group"]
         return [payload(g[:len(g)//2]),payload(g[len(g)//2:])] if len(g)>1 else None
     batches=[payload(valid[i:i+size]) for i in range(0,len(valid),size)]
-    pairs=_call_split(llm,ctx,"answer_verify",CHECK_SYSTEM,[{k:v for k,v in b.items()} for b in batches],
-                      lambda p:400+50*len(p["_group"])+80*len(topics),split)
+    limit=lambda p:400+50*len(p["_group"])+80*len(topics)
+    pairs=_call_split(llm,ctx,"answer_verify",CHECK_SYSTEM,[{k:v for k,v in b.items()} for b in batches],limit,split)
+    # A batch that failed at the provider (not a schema error, which _call_split already split, nor a budget stop) is
+    # retried once in halves: otherwise one failed call drops every claim it held (run_fix_all_b: A20's whole answer).
+    schema=lambda r:isinstance(r,ValueError) or isinstance(r,QueryError) and r.code=='MODEL_SCHEMA'
+    failed_at={i for i,(_,r) in enumerate(pairs) if isinstance(r,Exception) and not isinstance(r,BudgetExceeded)
+               and not schema(r)}
+    if failed_at:
+        retry=[h for i in sorted(failed_at) for h in (split(pairs[i][0]) or [pairs[i][0]])]
+        pairs=[pr for i,pr in enumerate(pairs) if i not in failed_at]+_call_split(
+            llm,ctx,"answer_verify",CHECK_SYSTEM,retry,limit,split,rounds=0)
     results=[r for _,r in pairs]
     verdicts={};decisions={};duplicate=set();background=set();failed=0;coverage={}
     rank={"missing":0,"partial":1,"supported":2}

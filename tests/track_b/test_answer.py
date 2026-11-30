@@ -43,6 +43,26 @@ def test_citations_come_from_actual_source(tmp_path):
     assert "[a.pdf p1]" in answer and "[E1]" not in answer
 
 
+def test_a_failed_claim_check_is_retried_in_halves_before_claims_are_dropped(tmp_path):
+    # run_fix_all_b A20: the one claim-check call failed at the provider and every written claim was dropped.
+    from kb.llm import LLMError
+    store=MemoryStore({"a":["Capital was 12 million USD in FY2025.","Debt was 4 million USD in FY2025."]})
+    numbered=number_evidence([Evidence(e,["a1"]) for e in store.elements])
+    plan=QueryPlan("analytical",[Aspect("a1","capital",["capital"])],["a"])
+    sizes=[]
+    def respond(n,p):
+        if n=="answer_verify":
+            sizes.append(len(p["claims"]))
+            if len(p["claims"])>1:
+                raise LLMError("provider failed")
+            return {"verdicts":[{"claim_id":c["claim_id"],"verdict":"supported"} for c in p["claims"]]}
+        return FakeLLM.default(n,p)
+    llm=FakeLLM(respond)
+    draft=generate_answer(llm,"capital",plan,numbered,{"a":store.doc("a")},settings(tmp_path))
+    checked,_=verify_answer(llm,draft,numbered,settings(tmp_path))
+    assert sizes==[2,1,1] and len(checked.claims)==2
+
+
 def test_duplicate_verdicts_are_not_accepted(tmp_path):
     store,numbered,plan=fixture()
     llm=FakeLLM(lambda n,p:{"verdicts":[{"claim_id":"c1","verdict":"supported"}]*2} if n=="answer_verify" else FakeLLM.default(n,p))
