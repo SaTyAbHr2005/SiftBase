@@ -245,7 +245,7 @@ def element_retrieval(store,plan,query,picks,escape,embedder,settings,*,navigati
     priority={"survey_high":0,"hybrid":1,"structure":1,"query_clause":2,"survey_lexical":2,"source_continuation":2,
               "survey_medium":3,"source_dependency":3,"escape":4}
     result=sorted(merged.values(),key=lambda c:(min(priority.get(s.split(":")[0],5) for s in c.sources),get(c.element,"doc_id"),get(c.element,"page_no"),get(c.element,"idx",0)))
-    return result,{"total":len(result),"by_source":{s:sum(s in c.sources for c in result) for s in priority},"task_role_hits":role_count,"source_acronym_hints":acronym_hints}
+    return result,{"total":len(result),"by_source":{s:sum(s in {x.split(":")[0] for x in c.sources} for c in result) for s in priority},"task_role_hits":role_count,"source_acronym_hints":acronym_hints}
 
 
 def source_acronyms(query,elements):

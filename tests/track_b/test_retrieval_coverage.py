@@ -40,8 +40,9 @@ def test_each_part_of_the_users_question_is_searched_even_when_the_plan_misses_i
     store=MemoryStore({'a':['Annual report title page.','Auditor annexures: the company maintains proper records.',
                             'Notes to accounts: trade receivables rose to 2,177.']})
     p=QueryPlan('analytical',[Aspect('a1','Annual report title',['annual','title'])],['a'])
-    candidates,_=element_retrieval(store,p,query,[],[],None,settings(tmp_path,element_hits_per_aspect=1))
+    candidates,report=element_retrieval(store,p,query,[],[],None,settings(tmp_path,element_hits_per_aspect=1))
     found={c.element.text.split(':')[0] for c in candidates}
+    assert report['by_source']['query_clause']>=2  # the run report counts clause finds (it showed 0 in run_fix_all_a)
     assert {'Auditor annexures','Notes to accounts'}<=found
     # Each candidate carries the clause that found it, so triage ranks it against the user's words, not the plan's.
     clause=next(s for c in candidates if c.element.text.startswith('Auditor') for s in c.sources if s.startswith('query_clause:'))
