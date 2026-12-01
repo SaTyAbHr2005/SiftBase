@@ -45,6 +45,8 @@ SiftBase leaves out anything it can't cite, so its answers are accurate more oft
 
 Precision is the share of points in SiftBase's answer that the reference answer also makes. Recall is the share of the reference answer's points that SiftBase's answer covers. Recall is low because the reference answers often combine many passages, and SiftBase drops anything it can't cite. Two runs of the same code can differ by up to 26 points, so judge it by the average of several runs. [The project guide](docs/PROJECT.md) lists every measured run.
 
+If you ask whether a single report is consistent ("are there any inconsistencies in this report?"), SiftBase also checks the report's figures against each other across all its pages: the same figure stated in several places, values that don't match, and columns or totals that don't add up. Each finding cites its pages. It can't apply accounting rules, such as recomputing financial ratios.
+
 ## Privacy
 
 By default (`KB_PRIVATE` on), document text goes only to Cloudflare Workers AI and Groq. Cloudflare keeps none of it and doesn't train on it. Groq keeps none of it by default; you can also turn off its abuse logging in Groq's Data Controls. Other providers (OpenRouter, Mistral, Gemini) may log or train on what they receive, so SiftBase uses them only if you allow it in Settings. Only allow that for public documents. Your files and your index stay on your PC.
@@ -96,7 +98,7 @@ The app is a thin layer over a local HTTP API that you can also use on its own:
 Tests:
 
 ```bash
-.venv/bin/python -m pytest -q        # 443 tests; every model call is stubbed
+.venv/bin/python -m pytest -q        # 453 tests; every model call is stubbed
 cd desktop && node --test            # desktop app tests
 ```
 
