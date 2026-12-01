@@ -63,6 +63,25 @@ def test_a_failed_claim_check_is_retried_in_halves_before_claims_are_dropped(tmp
     assert sizes==[2,1,1] and len(checked.claims)==2
 
 
+def test_a_writer_call_that_fails_at_the_provider_is_retried_once(tmp_path):
+    # run_main_a B30: the only writer call failed at the provider after 70 s and the question got no answer at all.
+    from kb.llm import LLMError
+    store,numbered,plan=fixture()
+    import json
+    writes=[]
+    def respond(n,p):
+        if n=="answer":
+            writes.append(json.dumps(p,sort_keys=True))
+            if len(writes)==1:
+                raise LLMError("provider failed")
+        return FakeLLM.default(n,p)
+    llm=FakeLLM(respond)
+    draft=generate_answer(llm,"capital",plan,numbered,{"a":store.doc("a")},settings(tmp_path,analytical_writer_mode="synthesis"))
+    # The failed request is sent exactly once more (the other writer call, the appraisal, is not repeated).
+    assert writes.count(writes[0])==2 and len(writes)==len(set(writes))+1
+    assert draft.claims and not any("writer calls failed" in l for l in draft.limitations)
+
+
 def test_duplicate_verdicts_are_not_accepted(tmp_path):
     store,numbered,plan=fixture()
     llm=FakeLLM(lambda n,p:{"verdicts":[{"claim_id":"c1","verdict":"supported"}]*2} if n=="answer_verify" else FakeLLM.default(n,p))

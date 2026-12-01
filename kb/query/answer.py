@@ -308,10 +308,19 @@ def _source_wording(text,quotes,query,longest=600,summary=False):
     return max(pool,key=lambda q:(len(numbers(q["quote"])&own),len(words(q["quote"])&words(text))),default=None)
 
 
+def _schema_failure(result):
+    return isinstance(result,ValueError) or isinstance(result,QueryError) and result.code=='MODEL_SCHEMA'
+
+
+def _provider_failure(result):
+    """A call that failed at the provider: not a schema error (split instead) and not a budget stop (final)."""
+    return isinstance(result,Exception) and not isinstance(result,BudgetExceeded) and not _schema_failure(result)
+
+
 def _call_split(llm,ctx,name,system,payloads,limit,split,rounds=2):
     """Split a schema/truncation failure into halves and retry them; a half that fails the same way splits again,
     at most `rounds` levels deep (halves, then quarters). Never retries budget or transport failures itself; the
-    claim check (verify_answer) retries a provider failure once, in halves.
+    writer (generate_synthesis) and the claim check (verify_answer) retry a provider failure once.
     Private retry state stays local. Returns (payload sent, result) pairs in payload order.
     """
     return [pair for group in _split_groups(llm,ctx,name,system,payloads,limit,split,rounds) for pair in group]
@@ -323,7 +332,7 @@ def _split_groups(llm,ctx,name,system,payloads,limit,split,rounds):
     results=_call_many(llm,ctx,name,system,[wire(p) for p in payloads],[limit(x) for x in payloads])
     out=[]
     for payload,result in zip(payloads,results):
-        schema_error=(isinstance(result,ValueError) or isinstance(result,QueryError) and result.code=='MODEL_SCHEMA')
+        schema_error=_schema_failure(result)
         halves=split(payload) if rounds>0 and schema_error and not isinstance(result,BudgetExceeded) else None
         out.append(halves or [(payload,result)])
     retry=[h for group in out if not isinstance(group[0],tuple) for h in group]
@@ -584,8 +593,16 @@ def generate_synthesis(llm,query,plan,numbered,settings,*,ctx=None,cards=None):
         return None
     # Up to 7 calls per payload when halves are cut again: with 3+ writers that could empty the 24-call answer pool the
     # claim check also draws on, so they split once.
-    pairs=_call_split(llm,ctx,"answer",SYNTH_SYSTEM+(TASK_SYSTEM if plan.tasks else ""),payloads,_writer_limit,split,
-                      rounds=1 if len(payloads)>2 else 2)
+    system=SYNTH_SYSTEM+(TASK_SYSTEM if plan.tasks else "")
+    pairs=_call_split(llm,ctx,"answer",system,payloads,_writer_limit,split,rounds=1 if len(payloads)>2 else 2)
+    # A writer call that failed at the provider is sent once more as it was, in its own place so the short answer stays
+    # first: otherwise one failed call can leave the question with no answer (run_main_a: B30). At most two, so an
+    # outage cannot use up the answer pool the claim check shares.
+    failed_at=[i for i,(_,r) in enumerate(pairs) if _provider_failure(r)][:2]
+    if failed_at:
+        again=_call_split(llm,ctx,"answer",system,[pairs[i][0] for i in failed_at],_writer_limit,split,rounds=0)
+        retried=dict(zip(failed_at,again))
+        pairs=[retried.get(i,pr) for i,pr in enumerate(pairs)]
     raws=[(payload,r) for payload,r in pairs if isinstance(r,dict) and isinstance(r.get("sections"),list)]
     if not raws and not facts:
         bad=[r for _,r in pairs if isinstance(r,BudgetExceeded)]
@@ -994,9 +1011,7 @@ def verify_answer(llm,draft,numbered,settings,*,ctx=None,query=""):
     pairs=_call_split(llm,ctx,"answer_verify",CHECK_SYSTEM,[{k:v for k,v in b.items()} for b in batches],limit,split)
     # A batch that failed at the provider (not a schema error, which _call_split already split, nor a budget stop) is
     # retried once in halves: otherwise one failed call drops every claim it held (run_fix_all_b: A20's whole answer).
-    schema=lambda r:isinstance(r,ValueError) or isinstance(r,QueryError) and r.code=='MODEL_SCHEMA'
-    failed_at={i for i,(_,r) in enumerate(pairs) if isinstance(r,Exception) and not isinstance(r,BudgetExceeded)
-               and not schema(r)}
+    failed_at={i for i,(_,r) in enumerate(pairs) if _provider_failure(r)}
     if failed_at:
         retry=[h for i in sorted(failed_at) for h in (split(pairs[i][0]) or [pairs[i][0]])]
         pairs=[pr for i,pr in enumerate(pairs) if i not in failed_at]+_call_split(
