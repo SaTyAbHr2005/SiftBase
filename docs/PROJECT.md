@@ -20,7 +20,7 @@ The API has two routes:
 | Model providers | Free-tier chain; private mode keeps documents with Cloudflare and Groq |
 | Access | API keys, per-key and shared daily rate limits, `AT_CAPACITY` when the free answer model is used up |
 | Desktop app | Electron app in `desktop/` and a standalone Windows installer. Not code-signed, not yet tried on a clean PC |
-| Tests | 444 passed, 1 skipped, 7 slow deselected; run on every push by GitHub Actions. The desktop app has 4 more (`npm test`) |
+| Tests | 443 passed, 1 skipped, 7 slow deselected, plus 4 desktop app tests (`node --test`); both run on every push by GitHub Actions |
 | Accuracy target (80% answer precision and 70% answer recall on the 8-question set) | **Not met** (below) |
 | Latency target (30 s) | **Not met** by the default writer: median 34-40 s on qwen3-30b, 49 s and 72 s on gemma-4. The opt-in pick writer's two runs had medians of 14 s and 20 s, at lower precision |
 
@@ -51,7 +51,7 @@ The five runs from 2026-11-02 to 2026-11-07 average 51.9% answer precision (rang
 
 `8d95cf4` adds an opt-in pick writer (`KB_ANALYTICAL_WRITER=pick`). The model only chooses which source sentences answer each task, and the answer quotes them word for word, so no wording check is needed. Its two runs had the highest answer recall so far (mean 34.2%) and the fastest queries (median 14 s and 20 s), but precision fell to a mean of 46.9%. On B30 every point was marked extra because each section heading repeated the planner's task sentence, which states a premise the source does not confirm. The committed version uses the question's own short phrases as headings, or none. Rebuilding both runs' answers from the same picked sentences with the new headings, with no new model calls, raised B30 from 0.00 to 0.86 precision and the two-run mean to 52.1% precision and 34.0% recall. That is still 11.6 points below the default writer on precision, so the default writer is unchanged. A21 scored zero in both pick runs because the picked sentences were auditor boilerplate.
 
-The two gemma-4 runs average 65.8% answer precision and 25.0% answer recall. Precision is close to the qwen3-30b `8e38a2e` runs, and recall is lower. In `run_gemma_a` the verifier kept far fewer passages than qwen3-30b had, so broad questions stopped after the first verification wave. `3dc176a` gives verification more time and judges later waves against the first wave's keep rate. `run_gemma_b` measured that change together with `030d80b`, which drops headings that copy a long task sentence. Context precision rose to 77.9%, but C31 scored zero because the claim check rejected both correct statements, and two verification calls on C26 and C32 ran out of time. Three later fixes are not measured yet: verification gets 60 s (`9f5c9e7`), planner guesses such as invented figures no longer become search topics (`5eb8b76`), and the verifier judges each passage on its own instead of against the rest of its batch (`6794d7f`). Replaying the saved verification batches with the new prompt kept 50 of the 99 benchmark source passages in them, up from 45.
+The two gemma-4 runs average 65.8% answer precision and 25.0% answer recall. Precision is close to the qwen3-30b `8e38a2e` runs, and recall is lower. In `run_gemma_a` the verifier kept far fewer passages than qwen3-30b had, so broad questions stopped after the first verification wave. `3dc176a` gives verification more time and judges later waves against the first wave's keep rate. `run_gemma_b` measured that change together with `030d80b`, which drops headings that copy a long task sentence. Context precision rose to 77.9%, but C31 scored zero because the claim check rejected both correct statements, and two verification calls on C26 and C32 ran out of time. Four later recall changes were measured and then reverted (`bc673b3`): 60 s for verification (`9f5c9e7`), keeping planner guesses such as invented figures out of the search topics (`5eb8b76`), a verifier that judges each passage on its own (`6794d7f`), and a search for each clause of the question (`2d2ab22`). A trace of every benchmark source passage showed they found 12 more passages and wrongly rejected 6 fewer, but over two runs they averaged 54.0% answer precision and 24.9% recall against 65.8% and 25.0% before them. A run without the verifier change scored 52.6% and 24.9%, so that change alone was not the cause. The code on `main` is the `run_gemma_b` setup plus two bug fixes: leaked evidence IDs are removed from answers (`0cdef5c`), and a claim check that fails at the provider is retried in halves (`8fc1672`).
 
 Context scores cover a subset of the passages. Since `452ede5` the runner submits the passages cited in the answer first and stops at what one judge call can score, so `run_wait8b`'s context scores cover the first 44-54 of 45-58 passages on four questions. Each row records `submitted_chunks` and `total_chunks`.
 
@@ -59,7 +59,7 @@ Most benchmark points that answers miss are analysis across several passages, no
 
 ## Run it
 
-Use Python 3.10 to 3.12 (CI and Render use 3.10). RapidOCR needs a version below 3.13.
+Use Python 3.10 to 3.12 (CI and the bundled installer use 3.10). RapidOCR needs a version below 3.13.
 
 ```bash
 python -m venv .venv
@@ -81,7 +81,7 @@ To run with no model and no network:
 KB_LLM_MODE=dryrun KB_REQUIRE_LANGFUSE=0 .venv/bin/python -m scripts.serve --env-file .env --host 127.0.0.1 --port 8000
 ```
 
-`/query` returns 503 without Langfuse keys unless `KB_REQUIRE_LANGFUSE=0`. Deployment steps are in [DEPLOY.md](DEPLOY.md).
+`/query` returns 503 without Langfuse keys unless `KB_REQUIRE_LANGFUSE=0`.
 
 The benchmarks need the training PDFs, the benchmark file and `Evaluation.ipynb`. They are not in this repo; they live under the ignored `Train/` folder. Never modify the evaluation notebook.
 
@@ -153,7 +153,7 @@ Verification: 8 batches run first, then 4 at a time, up to 16. Another wave runs
 
 - Capacity: the free Cloudflare allowance covers about 30 answered queries a day. After that `/query` answers `AT_CAPACITY` until usage frees up.
 - Run-to-run variance: single runs differ by up to 26 points of answer precision, so only the mean of several runs measures a change.
-- Limits reset on restart: rate-limit counts live in memory, and Render's free tier sleeps after 15 idle minutes, which resets them. Cloudflare's own cap still stops runaway use.
+- Limits reset on restart: rate-limit counts live in memory. The desktop app turns them off, since Cloudflare's own daily cap is the limit that matters on one PC.
 - Atlas holds document text: with `MONGODB_URI` set, the full index, chunk text included, is stored in MongoDB Atlas. Private mode does not cover it.
 - Old indexes: collections built before source-confirmed years have their year checks off until they are re-indexed.
 - Langfuse cost: each model call may be recorded twice, since `kb/llm.py` and the query tracing both log usage. Not confirmed.
@@ -162,11 +162,9 @@ Verification: 8 batches run first, then 4 at a time, up to 16. Another wave runs
 
 ## Next steps
 
-1. Measure `9f5c9e7`, `5eb8b76` and `6794d7f` in a full run and compare it with the two gemma-4 runs. Then look at the claim check, which rejected correct statements on C31 in `run_gemma_b` and on C26 in `run_figures_b`.
+1. Look at the claim check, which rejected correct statements on C31 in most gemma-4 runs and on C26 in `run_figures_b`.
 2. Close the pick writer's gaps before measuring it again: on A21 it picks auditor boilerplate and scores zero, and table rows come out as raw cells with their header attached. It has the best recall and the fastest queries so far, so it is worth a fix and two fresh runs.
 3. Fix the weakest cases. C32 keeps none of the ~64 passages it checks in every run, and in one run the claim check rejected every statement on C31 and C32.
 4. Raise recall with answers that combine facts across passages, measured on questions not used for tuning.
-5. Deploy: the API on Render, then the site on Vercel with `SIFTBASE_API_URL` and `SIFTBASE_API_KEY` set. The site calls the API through its own server-side route, so the API needs no CORS.
-6. Keep rate-limit counts in Atlas so a restart does not reset them.
-7. Desktop app: try the installer on a clean Windows PC, and show live query progress, which needs a stage hook in `kb/query`.
-8. Remove unused code: duplicate types in `kb/models.py`, `write_answer`, `StepTrace` and `kb/query/demo_app.py`. The ledger writer (`kb/query/ledger.py`) is optional and measured worse.
+5. Desktop app: try the installer on a clean Windows PC, and show live query progress, which needs a stage hook in `kb/query`.
+6. Remove unused code: duplicate types in `kb/models.py`, `write_answer`, `StepTrace` and `kb/query/demo_app.py`. The ledger writer (`kb/query/ledger.py`) is optional and measured worse.
