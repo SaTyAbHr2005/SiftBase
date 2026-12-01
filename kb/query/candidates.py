@@ -8,22 +8,6 @@ from .metadata import navigation_hints, element_metadata_score
 from .requirements import requested_topics
 
 ENDMATTER=("conclusion","conclusions","limitation","limitations","discussion","future","caveats")
-# Question scaffolding that names no topic; dropped before a query clause is searched.
-_QUESTION_FILLER=set("what which where when why how who whom does did are was were the its our your their this that these "
-                     "those for from with can could should would will look like across into about actually each any "
-                     "much many give gives given".split())
-# Clause breaks: ? ! ; : , and . except inside numbers or abbreviations ("60,000", "U.S."), and and/or/versus/vs.
-_CLAUSE_BREAK=re.compile(r"[?!;:]|(?<!\d),|,(?!\d)|(?<!\b[A-Za-z])\.(?=\s|$)|\b(?:and|or|versus|vs)\b",re.I)
-
-
-def clause_words(clause):
-    """Topic words of a clause: no question scaffolding, no 1-2 letter tokens, no bare short numbers."""
-    return [w for w in terms(clause) if len(w)>2 and w not in _QUESTION_FILLER and not (w.isdigit() and len(w)<=3)]
-
-
-def query_clauses(query,limit=12):
-    """The user's question split into clauses that name at least one topic word."""
-    return [c.strip() for c in _CLAUSE_BREAK.split(query) if clause_words(c)][:limit]
 
 
 def _query_vectors(embedder,texts):
@@ -171,14 +155,6 @@ def element_retrieval(store,plan,query,picks,escape,embedder,settings,*,navigati
         for el in store.elements_by_ids(ids):
             if get(el,"doc_id") in plan.doc_ids:
                 add(el,[aspect.aspect_id],"hybrid")
-    # The user's own words, clause by clause: a planner that misreads the question (A21's only topic was the report
-    # title) must not hide what it asks for ("auditor annexures", "the notes"). Bounded per clause; triage ranks them.
-    # The source label carries the clause so triage ranks the passage against the user's words, not the plan's.
-    clause_hits=max(4,value(settings,"element_hits_per_aspect")//4)
-    for clause in query_clauses(query) if plan.doc_ids else []:
-        ids=[eid for eid,_ in store.search_elements(clause_words(clause),plan.doc_ids,clause_hits)]
-        for el in store.elements_by_ids(ids):
-            add(el,[a.aspect_id for a in plan.aspects],"query_clause:"+clause)
     # Independent input queues: a comparison's operands need not mention a discrepancy.
     role_count=0
     for task in plan.tasks:
@@ -242,10 +218,10 @@ def element_retrieval(store,plan,query,picks,escape,embedder,settings,*,navigati
                 if get(el,"element_id") in merged:continue
                 add(el,candidate.aspect_ids,"source_dependency");dependency_count+=1
                 if dependency_count>=value(settings,"metadata_dependency_elements"):break
-    priority={"survey_high":0,"hybrid":1,"structure":1,"query_clause":2,"survey_lexical":2,"source_continuation":2,
+    priority={"survey_high":0,"hybrid":1,"structure":1,"survey_lexical":2,"source_continuation":2,
               "survey_medium":3,"source_dependency":3,"escape":4}
-    result=sorted(merged.values(),key=lambda c:(min(priority.get(s.split(":")[0],5) for s in c.sources),get(c.element,"doc_id"),get(c.element,"page_no"),get(c.element,"idx",0)))
-    return result,{"total":len(result),"by_source":{s:sum(s in {x.split(":")[0] for x in c.sources} for c in result) for s in priority},"task_role_hits":role_count,"source_acronym_hints":acronym_hints}
+    result=sorted(merged.values(),key=lambda c:(min(priority.get(s,5) for s in c.sources),get(c.element,"doc_id"),get(c.element,"page_no"),get(c.element,"idx",0)))
+    return result,{"total":len(result),"by_source":{s:sum(s in c.sources for c in result) for s in priority},"task_role_hits":role_count,"source_acronym_hints":acronym_hints}
 
 
 def source_acronyms(query,elements):

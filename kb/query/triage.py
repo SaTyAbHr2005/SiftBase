@@ -55,11 +55,7 @@ def element_triage(candidates,plan,reranker,settings):
         queues=[]
         by_aspect={a.aspect_id:a for a in plan.aspects}
         for candidate in candidates:
-            # A passage found by a clause of the user's question is ranked against that clause: the plan's aspects
-            # may be what missed it (A21: the only aspect was the report title).
-            clauses=[s.split(":",1)[1] for s in candidate.sources if s.startswith("query_clause:")]
-            q=(" ".join(clauses) or " ".join(by_aspect[a].text for a in candidate.aspect_ids if a in by_aspect)
-               or " ".join(a.text for a in plan.aspects))
+            q=" ".join(by_aspect[a].text for a in candidate.aspect_ids if a in by_aspect) or " ".join(a.text for a in plan.aspects)
             queues.append((candidate,q,iter(_windows(q,get(candidate.element,"text"),counter,pair_limit))))
         # Round-robin windows prevents a huge first table consuming every pair.
         active=list(queues);pairs=[]

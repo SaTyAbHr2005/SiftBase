@@ -33,40 +33,6 @@ def test_keyword_hit_pages_are_surveyed_in_rank_order_not_page_order(tmp_path):
     assert [x.page_no for x in picks][:2]==[38,3]
 
 
-def test_each_part_of_the_users_question_is_searched_even_when_the_plan_misses_it(tmp_path):
-    # run_gemma_b A21: the planner's only topic was the report title, so retrieval never searched "auditor annexures"
-    # or "notes" and 65 of 78 gold passages were never found. Each clause of the user's own question is searched too.
-    query="How reliable is the financial information? Look for inconsistencies across the auditor annexures and the notes."
-    store=MemoryStore({'a':['Annual report title page.','Auditor annexures: the company maintains proper records.',
-                            'Notes to accounts: trade receivables rose to 2,177.']})
-    p=QueryPlan('analytical',[Aspect('a1','Annual report title',['annual','title'])],['a'])
-    candidates,report=element_retrieval(store,p,query,[],[],None,settings(tmp_path,element_hits_per_aspect=1))
-    found={c.element.text.split(':')[0] for c in candidates}
-    assert report['by_source']['query_clause']>=2  # the run report counts clause finds (it showed 0 in run_fix_all_a)
-    assert {'Auditor annexures','Notes to accounts'}<=found
-    # Each candidate carries the clause that found it, so triage ranks it against the user's words, not the plan's.
-    clause=next(s for c in candidates if c.element.text.startswith('Auditor') for s in c.sources if s.startswith('query_clause:'))
-    assert clause=='query_clause:Look for inconsistencies across the auditor annexures'
-
-
-def test_a_clause_candidate_is_reranked_against_its_clause_not_the_plan(tmp_path):
-    from .helpers import FakeReranker
-    store=MemoryStore({'a':['auditor annexures report','annual title page']})
-    p=QueryPlan('analytical',[Aspect('a1','annual title',['annual'])],['a'])
-    found=Candidate(store.elements[0],['a1'],['query_clause:auditor annexures'])
-    planned=Candidate(store.elements[1],['a1'],['hybrid'])
-    reranker=FakeReranker()
-    element_triage([found,planned],p,reranker,settings(tmp_path))
-    assert {q for q,t in reranker.seen if 'auditor' in t}=={'auditor annexures'}
-    assert {q for q,t in reranker.seen if 'title' in t}=={'annual title'}
-
-
-def test_a_number_with_a_comma_stays_one_clause():
-    from kb.query.candidates import query_clauses
-    assert query_clauses("How many of the 60,000 paths were used in the U.S. study, and why?")==[
-        "How many of the 60,000 paths were used in the U.S. study"]
-
-
 def test_each_task_role_gets_a_candidate_before_repeated_aspect_hits(tmp_path):
     tasks=[{'id':f'T{i}','operation':'inspect','obligation_ids':['a1'],'source_roles':[f'role {i}']}
            for i in range(1,4)]
