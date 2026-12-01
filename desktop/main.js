@@ -148,7 +148,9 @@ const send = (ch, data) => win && !win.isDestroyed() && win.webContents.send(ch,
 
 const settings = () => readJson('settings.json', {});
 function childEnv() {
-  const env = { ...process.env, ...modelEnv(), PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1', KB_DESKTOP: '1',
+  // Langfuse tracing is optional on a PC: without this the API refuses every query (503) for anyone who has no
+  // Langfuse keys. Traces are still sent when keys exist; set KB_REQUIRE_LANGFUSE=1 to make them mandatory.
+  const env = { KB_REQUIRE_LANGFUSE: '0', ...process.env, ...modelEnv(), PYTHONIOENCODING: 'utf-8', PYTHONUNBUFFERED: '1', KB_DESKTOP: '1',
     // This PC's own API: the provider quota is the only limit that matters.
     KB_QUERY_PER_HOUR: '0', KB_QUERIES_PER_DAY: '0', KB_INDEX_PER_DAY: '0' };
   if (settings().dataDir || BACKEND) env.KB_DATA_DIR = dataDir();
