@@ -3,6 +3,7 @@ from __future__ import annotations
 from time import monotonic
 from .answer import ABSTAIN_TEXT, select_portfolio, number_evidence, generate_answer, verify_answer, render_verified
 from .candidates import candidate_pages, escape_pages, element_retrieval
+from .consistency import asks_for_consistency, check_document, consistency_answer
 from .errors import BudgetExceeded, QueryError
 from .observability import sink_from_environment
 from .plan import plan_query, guard_routing, field
@@ -131,9 +132,20 @@ def answer_query(collection,query,*,store,generation_id,settings,llm,embedder=No
                     limits.append(f"{report['dropped_budget']} candidates omitted by verification budget")
             with ctx.stage(STEP_NAMES[6],DESCRIPTIONS[6],{"candidates":len(middle)}) as out:
                 current_stage=6
+                # A consistency question about one document is answered by code checks over all its pages; passage
+                # verification would only see part of the document, so it is skipped when the checks find something.
+                findings=[]
+                if mode!="baseline" and asks_for_consistency(query,plan):
+                    try:
+                        findings=check_document(store,plan.doc_ids[0])
+                    except Exception as exc:  # the normal path still answers
+                        limits.append(f"Whole-document figure check failed ({type(exc).__name__})")
                 if mode=="baseline":
                     evidence=[Evidence(c.element,c.aspect_ids,"baseline relevance only","baseline",c.ce_score) for c in middle[:30]]
                     out.update(skipped=True,reason="baseline control",evidence_count=len(evidence))
+                elif findings:
+                    evidence=[];limits.clear()  # retrieval and triage notes do not apply to a whole-document check
+                    out.update(skipped=True,reason="whole-document figure check",findings=len(findings))
                 elif middle:
                     ctx.allow_verification()
                     evidence,report=verify_elements(ctx.llm,store,plan,query,middle,settings,ctx=ctx)
@@ -153,16 +165,22 @@ def answer_query(collection,query,*,store,generation_id,settings,llm,embedder=No
                 current_stage=7
                 # Writer and claim check each resend the portfolio; cap it to half of what the input budget has left.
                 left=value(settings,"max_input_tokens")-ctx.estimated_input
-                portfolio,report=select_portfolio(evidence,plan,settings,cap=max(0,left//2-8000),query=query)
-                numbered=number_evidence(portfolio)
-                if report["omitted"]:
-                    limits.append(f"{report['omitted']} verified fragments omitted from writer context")
                 plan.limitations=list(dict.fromkeys(limits))
-                try:
-                    draft=generate_answer(ctx.llm,query,plan,numbered,cards,settings,ctx=ctx)
-                except Exception as exc:  # the verified evidence is still worth returning
-                    limits.append(f"The answer could not be written ({type(exc).__name__})")
-                    draft=AnswerDraft([],"no_answer",list(plan.limitations))
+                if findings:
+                    numbered,draft=consistency_answer(store,plan,findings)
+                    portfolio=list(numbered.values())
+                    report={"mode":"whole-document figure check","findings":len(findings)}
+                else:
+                    portfolio,report=select_portfolio(evidence,plan,settings,cap=max(0,left//2-8000),query=query)
+                    numbered=number_evidence(portfolio)
+                    if report["omitted"]:
+                        limits.append(f"{report['omitted']} verified fragments omitted from writer context")
+                        plan.limitations=list(dict.fromkeys(limits))
+                    try:
+                        draft=generate_answer(ctx.llm,query,plan,numbered,cards,settings,ctx=ctx)
+                    except Exception as exc:  # the verified evidence is still worth returning
+                        limits.append(f"The answer could not be written ({type(exc).__name__})")
+                        draft=AnswerDraft([],"no_answer",list(plan.limitations))
                 out.update(report,draft_claims=len(draft.claims),writer_source_ids=[get(ev.element,"element_id") for ev in portfolio])
                 ctx.save("writer_context",evidence_block_for_artifact(numbered,cards))
             with ctx.stage(STEP_NAMES[8],DESCRIPTIONS[8],{"claims":len(draft.claims)}) as out:

@@ -963,7 +963,8 @@ def verify_answer(llm,draft,numbered,settings,*,ctx=None,query=""):
     if not draft.claims:
         draft.worksheet=[{**t,'completion':'unresolved'} for t in draft.worksheet]
         return draft,{"accepted":0,"rejected":0,"skipped":"no claims"}
-    if all(c.verification=="picked" and not c.calculation for c in draft.claims):
+    # Picked units are source text word for word; computed claims are figures code checked against exact source lines.
+    if all(c.verification in ("picked","computed") and not c.calculation for c in draft.claims):
         # Picked sentences are the source's own words, so there is no wording to check; each covers the tasks it was
         # picked for.
         rows=[{"requirement_id":t["id"],"status":"supported",
