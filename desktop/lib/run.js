@@ -1,5 +1,5 @@
 // Turns a POST /query response into the run the Ask table replays: counts and pages at each step, the answer as
-// sections of cited lines, and the real step timings. Same fields as scripts/record_run.py's public().
+// sections of cited lines, and the real step timings.
 const LABELS = {
   query_planning: 'Plan', routing_guard: 'Route', candidate_pages: 'Candidates', page_survey: 'Survey',
   element_retrieval: 'Passages', element_triage: 'Triage', element_verification: 'Verify',
