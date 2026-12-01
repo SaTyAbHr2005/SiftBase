@@ -21,3 +21,15 @@ jobs:
       - run: pip install -r requirements.txt
       # Offline: tests stub every model call and skip the ones marked slow (real models or corpus files).
       - run: python -m pytest -q
+
+  desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      # The app's tests use only Node's own test runner and desktop/lib, so no npm install is needed.
+      - run: node --test
+        working-directory: desktop
