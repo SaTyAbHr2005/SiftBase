@@ -106,4 +106,6 @@ cd desktop && node --test            # desktop app tests
 
 ## License
 
-[MIT](LICENSE)
+SiftBase's own code is under the [MIT](LICENSE) licence.
+
+Some dependencies have their own terms. PDF reading uses PyMuPDF (`pymupdf`, `pymupdf4llm`, `pymupdf-layout` in `requirements.txt`), which is available under the AGPL or a paid commercial licence from Artifex. The Windows installer bundles it, so anyone who redistributes SiftBase or offers it as a service should check what the AGPL requires of them. The app's fonts are under the SIL Open Font License, with the licence texts in `desktop/renderer/fonts/`.
