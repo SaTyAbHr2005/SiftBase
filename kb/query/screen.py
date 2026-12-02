@@ -223,8 +223,14 @@ def verify_elements(llm,store,plan,query,middle,settings,*,ctx=None,_allow_task_
         # keeping under 1 in 20 never earns another (a tiny first rate must not keep every later wave going).
         return bool(new_pages) and rate>=min(value(settings,"verify_min_keep_rate"),max(0.05,0.5*first_rate[0]))
     # At most one split recovery for schema failures; after a failure no new calls, paid results still used.
-    recovery_used=False;stopped=False
+    recovery_used=False;stopped=False;budget_out=False
     verified_element_ids=set();budget_denied_batches=[]
+    # A figure answers a dated question only when its own quote names one of the query's years (the final 72.5%
+    # floor does not answer "from 1 January 2025"); otherwise the factoid path keeps reading its bounded batches.
+    years=set(re.findall(r"\b(?:19|20)\d\d\b",query))
+    def answered():
+        return any(ev.relevance=='direct' and ev.fact_value and
+                   (not years or any(y in q for q in ev.quotes for y in years)) for ev in kept.values())
     batch_index=0
     while batch_index<len(work):
         if waves and not stopped and work[batch_index][5] is None and id(work[batch_index]) not in split_items:
@@ -234,17 +240,22 @@ def verify_elements(llm,store,plan,query,middle,settings,*,ctx=None,_allow_task_
             wave_start_kept=set(kept);wave_start_seen=report["elements_seen"]
             run_wave(work[batch_index:batch_index+value(settings,"verify_next_wave")])
         batch,local,spans,payload,limit,raw=work[batch_index];batch_index+=1
-        if fast and any(ev.relevance=='direct' and ev.fact_value for ev in kept.values()):
+        if fast and answered():
             report["bounded_candidates_not_verified"]+=sum(len(w[0]) for w in work[batch_index-1:])
             break
         if raw is None:
+            if budget_out:
+                budget_denied_batches.append(work[batch_index-1]);continue
             if stopped:
                 report["omitted_fragments"]+=len(batch);continue
             raw=_call_many(llm,ctx,"verify",VERIFY_SYSTEM+(ID_FINDING_SYSTEM if integrated else ""),[payload],limit)[0]
         if isinstance(raw,BudgetExceeded):
-            budget_denied_batches.extend(work[batch_index-1:])
-            report["limitations"].append("Evidence verification budget exhausted")
-            break
+            # No new calls after this, but results the current wave already returned are still read.
+            budget_denied_batches.append(work[batch_index-1])
+            if not budget_out:
+                report["limitations"].append("Evidence verification budget exhausted")
+            budget_out=stopped=True
+            continue
         report["batches"]+=1
         if fast and sum(len(w[0]) for w in work[:batch_index-1])>=initial+reserve:
             report['recovery_batches']+=1
@@ -424,7 +435,7 @@ def verify_elements(llm,store,plan,query,middle,settings,*,ctx=None,_allow_task_
     report["elements_kept"]=len(kept)
     report['prepared_candidates']=total_candidates
     report['remaining_candidates']=max(0,total_candidates-report['elements_seen'])
-    report['direct_answer_found']=any(ev.relevance=='direct' and ev.fact_value for ev in kept.values())
+    report['direct_answer_found']=answered()
     if plan.tasks:
         task_evidence={task['id']:set() for task in plan.tasks}
         for ev in kept.values():
