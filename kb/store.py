@@ -217,6 +217,10 @@ class Store:
         v = self._vecs["element"]
         return v.search(query_vecs, doc_ids, limit) if v else []
 
+    def has_vectors(self, kind: str) -> bool:
+        """Lets search skip embedding the query when this index has no vectors of that kind."""
+        return self._vecs.get(kind) is not None
+
 
     def navigation(self, doc_id: str) -> dict:
         """Optional generation-bound metadata seam; legacy cards return no hints."""

@@ -83,3 +83,44 @@ def enrich_collection(collection,settings,source_dir=None):
             if source is not None:source.close()
             registry.discard(staging)
             raise
+
+
+def add_element_vectors(collection,settings,embedder):
+    """Passage meaning vectors for an index built without them. Works like enrich_collection: a new generation copied
+    from the active one, then promoted only when complete. Local embeddings only: no document reading, OCR or model
+    calls. The texts match what ingest embeds when embed_elements is on (non-boilerplate elements)."""
+    from kb.ingest.cards import element_embedding_text
+    from kb.ingest.pipeline import _embed
+    registry=Registry(settings);started=time.monotonic()
+    with registry.indexing_lock(collection):
+        old_generation,old_path=registry.active_dir(collection)
+        generation,staging=registry.new_staging(collection)
+        source=Store.open(old_path);target=None
+        try:
+            with closing(sqlite3.connect(staging/DB_NAME)) as database:
+                source._conn.backup(database)
+            for path in old_path.iterdir():
+                if path.is_file() and not path.name.startswith(DB_NAME):
+                    shutil.copy2(path,staging/path.name)
+            keys,texts=[],[]
+            for card in source.docs():
+                for element in source.elements_for_pages(card.doc_id,list(range(1,card.page_count+1))):
+                    keys.append(element.element_id)
+                    texts.append(element_embedding_text(card,element,settings.embed_max_chars))
+            source.close();source=None
+            target=Store.open(staging)
+            target.set_vectors('element',keys,_embed(embedder,texts))
+            target.close();target=None
+            report={'collection_name':collection,'generation_id':generation,'source_generation_id':old_generation,
+                    'elements':len(keys),'llm_calls':0,'wall_seconds':round(time.monotonic()-started,3)}
+            manifest_path=staging/'manifest.json'
+            manifest=json.loads(manifest_path.read_text(encoding='utf-8')) if manifest_path.exists() else {}
+            manifest.update(generation_id=generation,element_vectors=report)
+            manifest_path.write_text(json.dumps(manifest,indent=2)+'\n',encoding='utf-8')
+            registry.promote(collection,generation,staging)
+            return report
+        except BaseException:
+            if target is not None:target.close()
+            if source is not None:source.close()
+            registry.discard(staging)
+            raise

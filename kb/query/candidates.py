@@ -150,7 +150,11 @@ def element_retrieval(store,plan,query,picks,escape,embedder,settings,*,navigati
                 sparse.extend(reserve+local[:max(0,value(settings,"element_hits_per_aspect")-len(reserve))])
             else:
                 sparse.extend(store.search_elements(search_terms,[doc],value(settings,"element_hits_per_aspect")))
-        dense=_dense(store,embedder,[aspect.text],plan.doc_ids,value(settings,"element_hits_per_aspect"),"elements") if value(settings,"embed_elements",False) else []
+        # Meaning search finds passages worded differently from the query ("borrowings" for "how is growth financed");
+        # it runs whenever the index holds passage vectors (an index without them returns nothing here).
+        has=getattr(store,"has_vectors",None)
+        dense=(_dense(store,embedder,[aspect.text],plan.doc_ids,value(settings,"element_hits_per_aspect"),"elements")
+               if has is None or has("element") else [])
         ids=rrf([e for e,s in sparse],[e for e,s in dense])[:value(settings,"element_hits_per_aspect")]
         for el in store.elements_by_ids(ids):
             if get(el,"doc_id") in plan.doc_ids:
