@@ -306,7 +306,7 @@ def test_an_ordinary_or_a_retry_after_rate_limit_is_not_a_used_up_quota(tmp_path
     llm_mod._cooldowns.clear()
     llm.complete_json("s", "u2", name="plan")
     assert llm_mod.at_capacity(llm.settings) == 0  # Groq's daily limit tells us when to retry: follow it
-    assert llm_mod._cooling_until(A) - llm_mod.time.monotonic() <= 312
+    assert llm_mod._cooling_until(A) - llm_mod.time.monotonic() <= 312 + 1e-6  # float slack: start+312 then -now
 
 
 def test_writing_uses_its_own_model_order(tmp_path, post):
