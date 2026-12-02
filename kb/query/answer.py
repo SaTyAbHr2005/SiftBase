@@ -919,11 +919,11 @@ def verify_calculation(calc,numbered):
 
 def _repair_source_cores(llm,draft,valid,accepted,decisions,duplicate,numbered,settings,ctx,query):
     """One bounded same-source repair call, only when the checker identified a relevant factual core."""
-    repairs=[]
+    repairs=[];kept={a.claim_id for a in accepted}  # a kept near-verbatim statement needs no repair copy
     next_id=max((int(c.claim_id[1:]) for c in draft.claims if re.fullmatch(r'c\d+',c.claim_id)),default=0)+1
     for c in valid:
         row=decisions.get(c.claim_id,{})
-        if (c.kind!='finding' or c.claim_id in duplicate or row.get('verdict')=='supported'
+        if (c.kind!='finding' or c.claim_id in duplicate or c.claim_id in kept or row.get('verdict')=='supported'
                 or row.get('reason_code')!='unsupported_phrase' or row.get('relevance') not in ('direct','qualification')):
             continue
         indices=row.get('repair_quote_indexes')
@@ -957,6 +957,49 @@ def _repair_source_cores(llm,draft,valid,accepted,decisions,duplicate,numbered,s
           rows.get(c.claim_id,{}).get('verdict')=='supported' and rows[c.claim_id].get('relevance')!='background']
     report['accepted']=len(good)
     return good,result.get('coverage',[]),report
+
+
+def _plain_words(text):
+    """Lower-case words and numbers in order; citations dropped and thousands separators joined (60,000 -> 60000)."""
+    text=re.sub(r"\[[^\]]*\]","",text.lower())
+    return re.findall(r"[a-z]+|\d+(?:\.\d+)?",re.sub(r"(?<=\d),(?=\d{3})","",text))
+
+
+# Words a restatement may add without changing what the source says ("in our tests" -> "in the tests").
+_JOINING={"the","a","an","our","their","its","this","that","these","those","which","where","who","and","in","of",
+          "is","are","was","were","be","it","there","then","also"}
+# Words that flip or limit a statement: they must match exactly between the statement and the source it covers.
+_TURNING={"not","no","never","none","nor","neither","without","cannot","t","except","only","unless","neither"}
+
+
+def _repeats_source(claim,numbered,share=0.9):
+    """True when the statement is its own cited source sentence, near word for word. Against one exact quote: its
+    words match IN ORDER, any word not matched is a joining word (_JOINING) and these are at most 10% of it, and the
+    negation/limiting words (_TURNING) are the same as in the stretch of the quote it covers, so a dropped "not" or a
+    swapped word ("loans" for "deposits") is left to the checker."""
+    from difflib import SequenceMatcher
+    words=_plain_words(claim.text)
+    if len(words)<6:
+        return False
+    for q in claim.quotes:
+        quote=q.get("quote") if isinstance(q,dict) else q
+        ev=numbered.get(q.get("evidence_id")) if isinstance(q,dict) else None
+        if ev is None or not quote_valid(get(ev.element,"text",""),quote):
+            continue
+        source=_plain_words(quote)
+        blocks=[b for b in SequenceMatcher(None,words,source,autojunk=False).get_matching_blocks() if b.size]
+        if not blocks:
+            continue
+        covered=set()
+        for b in blocks:
+            covered.update(range(b.a,b.a+b.size))
+        extra=[w for i,w in enumerate(words) if i not in covered]
+        if len(extra)>(1-share)*len(words) or any(w not in _JOINING for w in extra):
+            continue
+        stretch=source[blocks[0].b:blocks[-1].b+blocks[-1].size]
+        if sorted(w for w in words if w in _TURNING)==sorted(w for w in stretch if w in _TURNING):
+            return True
+    return False
 
 
 def verify_answer(llm,draft,numbered,settings,*,ctx=None,query=""):
@@ -1039,7 +1082,12 @@ def verify_answer(llm,draft,numbered,settings,*,ctx=None,query=""):
             if isinstance(row.get("claim_ids"),list):old["claim_ids"]+=[c for c in row["claim_ids"] if isinstance(c,str)]
     if failed==len(results):
         raise QueryError("MODEL_SCHEMA","Claim verifier must return a verdict list",503)
-    ok={c.claim_id for c in valid if verdicts.get(c.claim_id)=="supported" and c.claim_id not in duplicate and c.claim_id not in background}
+    # A statement that repeats its own cited source sentence almost word for word, every figure included, is not removed
+    # for its wording (C31's correct "60,000 paths" was rejected as partial in most runs). Only a "partial" verdict is
+    # overridden: "unsupported", off-topic (background) and duplicate verdicts still remove it.
+    verbatim={c.claim_id for c in valid if verdicts.get(c.claim_id)=="partial" and _repeats_source(c,numbered)}
+    ok={c.claim_id for c in valid if (verdicts.get(c.claim_id)=="supported" or c.claim_id in verbatim)
+        and c.claim_id not in duplicate and c.claim_id not in background}
     accepted=[replace(c,verification="gap" if c.claim_id in gaps else "supported") for c in draft.claims if c.claim_id in ok]
     rejected+=len(valid)-len(ok)
     repaired,repair_coverage,repair_report=([],[],{'attempted':0,'accepted':0,'calls':0})
