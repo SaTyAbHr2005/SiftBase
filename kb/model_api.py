@@ -4,9 +4,10 @@ import re
 from dataclasses import dataclass, field
 
 # The judge alone uses Groq's default model, whose daily tokens answering would otherwise use up.
-DEFAULT_CHAIN = "cloudflare,groq:openai/gpt-oss-20b,openrouter,mistral,mistral:ministral-8b-latest,gemini"
+# Mistral is left out of both chains: its free tier becomes paid on 2027-01-01. It runs only if named explicitly.
+DEFAULT_CHAIN = "cloudflare,groq:openai/gpt-oss-20b,openrouter,gemini"
 # Writing and claim checks need the strongest models; the small ones only as a last resort.
-WRITER_CHAIN = "cloudflare,groq:qwen/qwen3.8-27b,openrouter,mistral,gemini,mistral:ministral-8b-latest,groq:openai/gpt-oss-20b"
+WRITER_CHAIN = "cloudflare,groq:qwen/qwen3.8-27b,openrouter,gemini,groq:openai/gpt-oss-20b"
 THINK = re.compile(r"<think>.*?</think>", re.S)
 
 # name -> (chat completions URL, key variable, default model, tokens one call may use in a minute)

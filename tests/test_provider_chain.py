@@ -409,8 +409,11 @@ ALL_KEYS = {"CLOUDFLARE_API_TOKEN": "c", "CLOUDFLARE_ACCOUNT_ID": "a", "GROQ_API
 def test_private_mode_is_the_default_and_keeps_documents_with_no_retention_providers():
     for chain_ in (build_providers(ALL_KEYS), build_providers(ALL_KEYS, "KB_WRITER_PROVIDERS", WRITER_CHAIN)):
         assert chain_ and {p.name for p in chain_} <= {"cloudflare", "groq"}
-    opened = {p.name for p in build_providers({**ALL_KEYS, "KB_PRIVATE": "0"})}
-    assert {"openrouter", "mistral", "gemini"} <= opened
+    for chain_ in (build_providers({**ALL_KEYS, "KB_PRIVATE": "0"}),
+                   build_providers({**ALL_KEYS, "KB_PRIVATE": "0"}, "KB_WRITER_PROVIDERS", WRITER_CHAIN)):
+        opened = {p.name for p in chain_}
+        # Mistral's free tier ends on 2027-01-01, so no default chain may reach it; naming it explicitly still works.
+        assert {"openrouter", "gemini"} <= opened and "mistral" not in opened
 
 
 def test_naming_a_provider_that_may_train_on_data_fails_in_private_mode():

@@ -43,9 +43,9 @@ const PRIVATE_SAFE = new Set(['cloudflare', 'groq']);
 // unless the user allowed others (an explicit chain naming one in private mode is refused by build_providers).
 const CHAINS = {
   writer: { private: 'cloudflare,groq:qwen/qwen3.8-27b,groq:openai/gpt-oss-20b',
-    open: 'cloudflare,groq:qwen/qwen3.8-27b,openrouter,mistral,gemini,mistral:ministral-8b-latest,groq:openai/gpt-oss-20b' },
+    open: 'cloudflare,groq:qwen/qwen3.8-27b,openrouter,gemini,groq:openai/gpt-oss-20b' },
   judge: { private: 'cloudflare,groq:openai/gpt-oss-20b',
-    open: 'cloudflare,groq:openai/gpt-oss-20b,openrouter,mistral,mistral:ministral-8b-latest,gemini' },
+    open: 'cloudflare,groq:openai/gpt-oss-20b,openrouter,gemini' },
 };
 
 const seal = (s) => (safeStorage.isEncryptionAvailable() ? safeStorage.encryptString(s).toString('base64') : null);
