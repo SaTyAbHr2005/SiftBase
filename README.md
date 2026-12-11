@@ -41,7 +41,8 @@ SiftBase leaves out anything it can't cite, so its answers are accurate more oft
 |---|---|---|---|
 | Best single run (`run_fix4`) | 72.5% | 32.2% | Written mostly by `qwen3-30b`, which Cloudflare retired on 2026-11-20 |
 | Best average over two runs (`run_figures_a` and `_b`) | 63.7% | 31.3% | Same retired model |
-| Best on the current free model (`run_gemma_b`) | 68.9% | 22.9% | `gemma-4-26b`, the setup on `main` today |
+| Best precision on the current free model (`run_gemma_b`) | 68.9% | 22.9% | `gemma-4-26b` |
+| Best recall on the current free model (`run_main_c`) | 57.6% | 40.5% | `gemma-4-26b`, close to the code on `main` today; one run |
 
 Precision is the share of points in SiftBase's answer that the reference answer also makes. Recall is the share of the reference answer's points that SiftBase's answer covers. Recall is low because the reference answers often combine many passages, and SiftBase drops anything it can't cite. Two runs of the same code can differ by up to 26 points, so judge it by the average of several runs. [The project guide](docs/PROJECT.md) lists every measured run.
 
@@ -49,7 +50,7 @@ If you ask whether a single report is consistent ("are there any inconsistencies
 
 ## Privacy
 
-By default (`KB_PRIVATE` on), document text goes only to Cloudflare Workers AI and Groq. Cloudflare keeps none of it and doesn't train on it. Groq keeps none of it by default; you can also turn off its abuse logging in Groq's Data Controls. Other providers (OpenRouter, Mistral, Gemini) may log or train on what they receive, so SiftBase uses them only if you allow it in Settings. Only allow that for public documents. Your files and your index stay on your PC.
+By default (`KB_PRIVATE` on), document text goes only to Cloudflare Workers AI and Groq. Cloudflare keeps none of it and doesn't train on it. Groq keeps none of it by default; you can also turn off its abuse logging in Groq's Data Controls. Other providers (OpenRouter, Gemini) may log or train on what they receive, so SiftBase uses them only if you allow it in Settings. Only allow that for public documents. Your files and your index stay on your PC.
 
 ## Run from source
 
@@ -98,7 +99,7 @@ The app is a thin layer over a local HTTP API that you can also use on its own:
 Tests:
 
 ```bash
-.venv/bin/python -m pytest -q        # 453 tests; every model call is stubbed
+.venv/bin/python -m pytest -q        # 463 tests; every model call is stubbed
 cd desktop && node --test            # desktop app tests
 ```
 

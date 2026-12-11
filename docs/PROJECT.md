@@ -20,7 +20,7 @@ The API has two routes:
 | Model providers | Free-tier chain; private mode keeps documents with Cloudflare and Groq |
 | Access | API keys, per-key and shared daily rate limits, `AT_CAPACITY` when the free answer model is used up |
 | Desktop app | Electron app in `desktop/` and a standalone Windows installer. Not code-signed, not yet tried on a clean PC |
-| Tests | 453 passed, 1 skipped, 7 slow deselected, plus 4 desktop app tests (`node --test`); both run on every push by GitHub Actions |
+| Tests | 463 passed, 1 skipped, 7 slow deselected, plus 4 desktop app tests (`node --test`); both run on every push by GitHub Actions |
 | Accuracy target (80% answer precision and 70% answer recall on the 8-question set) | **Not met** (below) |
 | Latency target (30 s) | **Not met** by the default writer: median 34-40 s on qwen3-30b, 49 s and 72 s on gemma-4. The opt-in pick writer's two runs had medians of 14 s and 20 s, at lower precision |
 
@@ -43,6 +43,8 @@ All runs use the same 8 development questions (B30, C17, C18, C26, C31, C32, A20
 | `run_gemma_a`, 2026-11-24 | `7b98378`, gemma-4 | 62.6% / 27.1% | 56.6% / 41.3% | 49 s / 99 s |
 | `run_gemma_b`, 2026-11-25 | `08b639d`, gemma-4 | 68.9% / 22.9% | 77.9% / 60.6% | 72 s / 139 s |
 | `run_main_a`, 2026-12-01 | `bc673b3`, gemma-4 | 55.6% / 28.4% | not compared | 86 s / 122 s |
+| `run_main_b`, 2026-12-02 | `690e560`, gemma-4 | 43.1% / 25.8% | 43.0% / 40.3% | 44 s / 133 s |
+| `run_main_c`, 2026-12-02 | `c5bf821`, gemma-4 | 57.6% / 40.5% | 63.9% / 58.3% | 64 s / 132 s |
 
 A single run is not a measurement. `run_fix4` and `run_wait8b` used the same retrieval and writing code with no provider failures, yet their answer precision differs by 26 points. The planner, the source check and the writer all give different outputs from run to run. The judge is deterministic on identical answers but literal, so a reworded statement can turn a matched point into an extra one. Compare the mean of at least 2-3 runs per version, and say how many runs a number comes from.
 
@@ -54,7 +56,11 @@ The five runs from 2026-11-02 to 2026-11-07 average 51.9% answer precision (rang
 
 The two gemma-4 runs average 65.8% answer precision and 25.0% answer recall. Precision is close to the qwen3-30b `8e38a2e` runs, and recall is lower. In `run_gemma_a` the verifier kept far fewer passages than qwen3-30b had, so broad questions stopped after the first verification wave. `3dc176a` gives verification more time and judges later waves against the first wave's keep rate. `run_gemma_b` measured that change together with `030d80b`, which drops headings that copy a long task sentence. Context precision rose to 77.9%, but C31 scored zero because the claim check rejected both correct statements, and two verification calls on C26 and C32 ran out of time. Four later recall changes were measured and then reverted (`bc673b3`): 60 s for verification (`9f5c9e7`), keeping planner guesses such as invented figures out of the search topics (`5eb8b76`), a verifier that judges each passage on its own (`6794d7f`), and a search for each clause of the question (`2d2ab22`). A trace of every benchmark source passage showed they found 12 more passages and wrongly rejected 6 fewer, but over two runs they averaged 54.0% answer precision and 24.9% recall against 65.8% and 25.0% before them. A run without the verifier change scored 52.6% and 24.9%, so that change alone was not the cause. The code on `main` is the `run_gemma_b` setup plus two bug fixes: leaked evidence IDs are removed from answers (`0cdef5c`), and a claim check that fails at the provider is retried in halves (`8fc1672`). A full run of that code (`run_main_a`) answered seven questions; B30 came back empty because its only writer call failed at Cloudflare. `831974f` now sends a writer call that fails at the provider once more, and B30 alone then scored 1.00 precision and 0.25 recall again.
 
-A21 asks whether one annual report is internally consistent, and its reference answer is a 44-point audit of the report's own figures. `33b8a07` answers this kind of question with code checks over every page of the one document: figures stated alike in several places, the same current figure with different prior values, difference columns that do not subtract, and totals that nearly match their items. Only planning calls a model. A21 went from 0 / 0 to 0.29 precision and 0.09 recall, matching four reference points; most of the rest need accounting reasoning the code does not do. Neither change has been measured in a full run yet.
+A21 asks whether one annual report is internally consistent, and its reference answer is a 44-point audit of the report's own figures. `33b8a07` answers this kind of question with code checks over every page of the one document: figures stated alike in several places, the same current figure with different prior values, difference columns that do not subtract, and totals that nearly match their items. Only planning calls a model. A21 went from 0 / 0 to 0.29 precision and 0.09 recall, matching four reference points; most of the rest need accounting reasoning the code does not do.
+
+`run_main_b` measured the writer retry and the consistency check together. A21 kept its 0.29 / 0.09, but the run fell to 43.1% precision for two reasons. C18 got no answer: the first verification batch was cut off, its split retry hit the call budget, and the loop then dropped the seven batches that had already come back. B30 stopped at the first figure it found (72.5%), which was for a different year than the question asked. `c5bf821` keeps the returned batches after a budget stop, and lets a figure end a dated factoid search only when its quote names a year from the question. `run_main_c` on that code scored 57.6% precision and 40.5% recall, the highest recall of any run so far. C18 went from 0 / 0 to 0.61 / 0.52 and B30 to 0.67 / 0.50. It is one run, so a second run on the same code is still needed.
+
+Two later changes have tests but no full run yet. `9c552ff` searches passages by meaning as well as by keyword when the index has passage vectors; `scripts/embed_elements.py` adds them to an existing index as a new generation, using local embeddings only (about 100 minutes on CPU for the 68,467 passages of the test collection). `3f5fc7a` keeps a statement that the claim check calls partial when it repeats one cited quote word for word, apart from a few joining words, as C31's "60,000 paths" statement does. Unsupported, off-topic and duplicate verdicts still remove a statement.
 
 Context scores cover a subset of the passages. Since `452ede5` the runner submits the passages cited in the answer first and stops at what one judge call can score, so `run_wait8b`'s context scores cover the first 44-54 of 45-58 passages on four questions. Each row records `submitted_chunks` and `total_chunks`.
 
@@ -94,9 +100,11 @@ Free tiers only. `kb/model_api.py` holds the list, and every provider takes the 
 
 | Use | Default order | With `KB_PRIVATE` on (the default) |
 |---|---|---|
-| Planning, verification | Cloudflare gemma-4-26b, Groq gpt-oss-20b, OpenRouter, Mistral, Gemini | Cloudflare, then Groq |
-| Writing and claim checks | Cloudflare gemma-4-26b, Groq qwen3.8-27b, OpenRouter, Mistral, Gemini, Groq gpt-oss-20b | Cloudflare, then Groq |
+| Planning, verification | Cloudflare gemma-4-26b, Groq gpt-oss-20b, OpenRouter, Gemini | Cloudflare, then Groq |
+| Writing and claim checks | Cloudflare gemma-4-26b, Groq qwen3.8-27b, OpenRouter, Gemini, Groq gpt-oss-20b | Cloudflare, then Groq |
 | Judge (scoring only) | Groq gpt-oss-120b, never switched | same |
+
+Mistral is no longer in either default chain (`78f1270`), because its free tier becomes paid on 2027-01-01. It runs only when a chain names it explicitly.
 
 Cloudflare retired qwen3-30b on 2026-11-20. Its replacement, gemma-4-26b, needs thinking turned off (`enable_thinking: false`); with thinking on, it spent its whole output limit reasoning and returned no answer. In practice only the Cloudflare model can write answers. Writer prompts are 20k-50k tokens, Groq allows 7,500 tokens per call, and the other free fallbacks failed on writer and verification calls when tried.
 
@@ -165,7 +173,7 @@ Verification: 8 batches run first, then 4 at a time, up to 16. Another wave runs
 
 ## Next steps
 
-1. Look at the claim check, which rejected correct statements on C31 in most gemma-4 runs and on C26 in `run_figures_b`.
+1. Measure the latest code: a second run on `c5bf821` to confirm `run_main_c`, then a run with passage vectors and the near-verbatim claim rule (`9c552ff`, `3f5fc7a`). The claim check rejected correct statements on C31 in most gemma-4 runs and on C26 in `run_figures_b`; `3f5fc7a` covers only the word-for-word cases.
 2. Close the pick writer's gaps before measuring it again: on A21 it picks auditor boilerplate and scores zero, and table rows come out as raw cells with their header attached. It has the best recall and the fastest queries so far, so it is worth a fix and two fresh runs.
 3. Fix the weakest cases. C32 keeps none of the ~64 passages it checks in every run, and in one run the claim check rejected every statement on C31 and C32.
 4. Raise recall with answers that combine facts across passages, measured on questions not used for tuning.
