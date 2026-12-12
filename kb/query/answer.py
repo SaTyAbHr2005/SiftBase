@@ -416,14 +416,17 @@ def _without_internal_ids(text,known):
 
 
 def _premise_free_heading(heading,plan):
-    """A writer heading that copies a long task sentence restates the query with its premises (B30: "... as defined
-    in the December 2017 document") and the judge attaches them to every statement below it: use the task's own
-    short heading instead, or none. Short topic headings ("Quality of receivables") stay as written."""
-    # ponytail: word-overlap heuristic (over 12 words, 90% of them from one task sentence); a premise inside a short
-    # heading still passes. Upgrade: check heading words against the cited spans if that shows up.
+    """A writer heading that copies a task sentence restates the query with its premises (B30: "... as defined in the
+    December 2017 document", "Basel Committee December 2017 timetable output floor calibration 1 January 2025") and
+    the judge attaches them to every statement below it: use the task's own short heading instead, or none. Short
+    topic headings ("Quality of receivables") stay as written."""
+    # ponytail: word-overlap heuristic (10+ words, 90% of them from one task sentence). In five runs the writer's
+    # topic headings that share a task's words had at most 8 words and its task-sentence copies 11 or more. A premise
+    # inside a short heading still passes; checking heading words against the cited passages dropped 119 of 151
+    # ordinary headings ("Limitations", "Target definition"), so that is not the upgrade.
     words=lambda t:set(re.findall(r"[^\W\d_]{3,}",t.casefold()))
     mine=words(heading)
-    if len(heading.split())<=12 or not mine:
+    if len(heading.split())<10 or not mine:
         return heading
     for task in plan.tasks:
         if len(mine & words(task.get("text","")))>=0.9*len(mine):

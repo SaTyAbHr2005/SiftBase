@@ -146,6 +146,29 @@ def test_a_long_heading_that_copies_the_task_sentence_is_not_printed(tmp_path):
     assert text.index('## Output floor')<text.index('## Further findings') and 'December 2017' not in text
 
 
+def test_a_ten_word_heading_that_copies_the_task_is_not_printed(tmp_path):
+    # run_premise_a B30: the writer used the task text "Basel Committee December 2017 timetable output floor
+    # calibration 1 January 2025" (11 words) as its heading; it restated the query's premise and the judge marked it
+    # extra. The writer's own topic headings sharing a task's words stay (8 words or fewer in five runs).
+    query='Under the original December 2017 timetable, what calibration did the output floor have from 1 January 2025?'
+    store=MemoryStore({'d':['The output floor is calibrated at 65% on 1 January 2025.','The output floor reaches 72.5% on 1 January 2027.',
+                            'National supervisors may apply a transitional cap.']})
+    ev={f'E{i+1}':Evidence(e,['a1']) for i,e in enumerate(store.elements)}
+    plan=task_plan(query,'lookup')
+    def section(heading,i):
+        return {'heading':heading,'statements':[{'kind':'finding','text':store.elements[i].text,'obligation_ids':['a1'],
+                                                 'cites':[{'evidence_id':f'E{i+1}','span_ids':['S1']}]}]}
+    def respond(n,p):
+        if n=='answer':
+            return {'sections':[section('original December 2017 timetable output floor calibration from 1 January 2025',0),
+                                section('Output floor calibration from 1 January 2025',1),
+                                section('Transitional arrangements',2)],
+                    'task_results':[{'task_id':'T1','status':'supported','inputs':[{'evidence_id':'E1','span_id':'S1'}]}]}
+        return {'verdicts':[{'claim_id':c['claim_id'],'verdict':'supported'} for c in p['claims']]}
+    draft=generate_answer(FakeLLM(respond),query,plan,ev,{},settings(tmp_path,analytical_writer_mode='synthesis'))
+    assert [c.section for c in draft.claims]==['','Output floor calibration from 1 January 2025','Transitional arrangements']
+
+
 def test_internal_evidence_ids_are_removed_from_statement_text(tmp_path):
     # run_gemma_b A20/C18: the writer put its working IDs into the prose ("(E10:S1, E2:S7)", "(citing F66, F7)"), which
     # the reader cannot use. Only parentheses holding nothing but IDs of this answer's evidence are removed.
