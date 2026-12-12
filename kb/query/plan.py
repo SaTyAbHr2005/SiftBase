@@ -111,6 +111,74 @@ def fit_catalogue(store, query, cards, settings):
     return lines
 
 
+# A number not glued to a word (so CET1, Q3 and A20 are names), with an optional percent sign.
+_FIGURE = re.compile(r"(?<![^\W\d_])(\d+(?:[.,]\d+)*)(\s?%)?")
+
+
+def _number(digits):
+    n = digits.replace(",", "")
+    return n.rstrip("0").rstrip(".") if "." in n else n
+
+
+def _figures(text, results_only=False):
+    """Numbers in the text. With results_only, only result-like ones: decimals, percentages and grouped thousands
+    ("0.5 %", "2.1", "95%", "1,000"), never names, dates or ordinals ("IFRS 9", "Tier 1", "2024-25", "12th")."""
+    found = set()
+    for digits, percent in _FIGURE.findall(text or ""):
+        if not results_only or percent or "." in digits or "," in digits:
+            found.add(_number(digits))
+    return found
+
+
+def _invented_check(query, period):
+    allowed = _figures(query) | _figures(period)
+    return lambda s: bool(_figures(s, results_only=True) - allowed)
+
+
+def _cut_invented(text, query, period):
+    """The text with its invented result-like figures removed (before tokenising, which would strip the % sign)."""
+    allowed = _figures(query) | _figures(period)
+
+    def cut(m):
+        digits, percent = m.groups()
+        result = percent or "." in digits or "," in digits
+        return " " if result and _number(digits) not in allowed else m.group(0)
+    return _FIGURE.sub(cut, text)
+
+
+def _without_invented_figures(text, keywords, query, period=None):
+    """A planner aspect is a topic to look for, not an answer. The planner sometimes writes one as a guessed result
+    ("calibrated to 0.5 % from 1 January 2025", "95% within 30 days"); that text becomes the task that search,
+    verification and the writer all see, so the writer ended up denying the guess. Result-like figures in neither the
+    query nor the aspect's own period are dropped, and an aspect whose text states one becomes its remaining keywords.
+    Known limit: a section number like "3.2" that the query does not name counts as a result."""
+    invented = _invented_check(query, period)
+    keywords = [k for k in keywords if not invented(k)]
+    if not invented(text):
+        return text, keywords
+    keywords = keywords or terms(_cut_invented(text, query, period))[:12] or terms(query)[:12]
+    return " ".join(keywords), keywords
+
+
+def _tasks_without_invented_figures(tasks, query):
+    """The planner's own tasks reach the writer too: a description stating a guessed figure falls back to the task's
+    query phrase, and such source roles are dropped."""
+    invented = _invented_check(query, "")
+    out = []
+    for row in tasks if isinstance(tasks, list) else []:
+        if isinstance(row, dict):
+            row = dict(row)
+            if isinstance(row.get("description"), str) and invented(row["description"]):
+                row.pop("description")
+            if isinstance(row.get("source_roles"), list):
+                roles = [r for r in row["source_roles"] if not (isinstance(r, str) and invented(r))]
+                # compile_tasks drops a task with no roles; a role that only stated a guess becomes the cleaned text.
+                row["source_roles"] = roles or [_cut_invented(r, query, "").strip()
+                                                for r in row["source_roles"] if isinstance(r, str)]
+        out.append(row)
+    return out
+
+
 def plan_query(llm, query, cards, settings, *, ctx=None, store=None):
     hints=query_hints(query,cards)
     fallback=Aspect("a1",query,terms(query)[:16])
@@ -134,6 +202,8 @@ def plan_query(llm, query, cards, settings, *, ctx=None, store=None):
         text=row.get("text",row.get("aspect"))
         raw_keywords=row.get("keywords",row.get("lexical_phrases",[]))
         keywords=[k for k in raw_keywords if isinstance(k,str)] if isinstance(raw_keywords,list) else []
+        # Never drop an aspect here: the planner's tasks point at aspects by position (a1, a2, ...).
+        text,keywords=_without_invented_figures(text,keywords,query,str(row.get("period") or ""))
         aspects.append(Aspect(f"a{len(aspects)+1}",text,keywords or terms(text)[:12],row.get("entity"),str(row["period"]) if row.get("period") is not None else None,row.get("scope")))
     limit=value(settings,"max_obligations")
     limitations=[]
@@ -159,7 +229,7 @@ def plan_query(llm, query, cards, settings, *, ctx=None, store=None):
         if isinstance(row,dict) and isinstance(row.get("doc_id"),str) and row["doc_id"] not in docs:
             docs.append(row["doc_id"]); reasons[row["doc_id"]]=str(row.get("reason","model route"))
     return QueryPlan(intent,aspects,docs,reasons,True,str(raw.get("notes","")),limitations,
-                     compile_tasks(query,aspects,raw.get("tasks")))
+                     compile_tasks(query,aspects,_tasks_without_invented_figures(raw.get("tasks"),query)))
 
 
 def matching_siblings(card, cards, years):

@@ -20,6 +20,77 @@ def test_preserves_explicit_comparison_scopes(tmp_path):
     assert len(plan.aspects)>=4
 
 
+def test_aspect_that_states_an_invented_figure_becomes_its_keywords(tmp_path):
+    # The planner sometimes writes a topic as a guessed answer ("calibrated to 0.5 % from 1 January 2025", "95% within
+    # 30 days"). That text becomes the task every later call sees, so the writer ended up denying the guess. Figures
+    # the query does not contain are dropped; an aspect whose text states one is replaced by its remaining keywords.
+    query="Under the original 2017 timetable, what was the floor from 1 January 2025, and what do receivables look like?"
+    def respond(n,p):
+        return {"intent":"analytical","documents":[],"aspects":[
+            {"text":"Under the original 2017 timetable the floor was 0.5 % from 1 January 2025.",
+             "keywords":["original 2017 timetable","floor","1 January 2025","0.5 %"]},
+            {"text":"Receivables are high quality, with 95% within 30 days.","keywords":["receivables","95%","quality"]},
+            {"text":"Revenue for FY 2024-2025 rose to 1,000","keywords":["revenue","1000"],"period":"2024-2025"}]}
+    plan=plan_query(FakeLLM(respond),query,[],settings(tmp_path))
+    # Only result-like figures count ("0.5 %", "95%", "1,000"); dates, years and plain whole numbers do not.
+    assert [(a.text,a.keywords) for a in plan.aspects]==[
+        ("original 2017 timetable floor 1 January 2025",["original 2017 timetable","floor","1 January 2025"]),
+        ("receivables quality",["receivables","quality"]),
+        ("revenue 1000",["revenue","1000"])]
+    assert all("0.5" not in t["text"] and "95" not in t["text"] and "0.5" not in " ".join(t["source_roles"])
+               for t in plan.tasks)
+
+
+def test_aspect_whose_figures_come_from_the_query_is_kept(tmp_path):
+    query="What was the CET1 ratio of 13.50% compared with in 2024?"
+    def respond(n,p):
+        return {"intent":"factoid","documents":[],"aspects":[{"text":"CET1 ratio of 13.5% versus 2024","keywords":["CET1","13.5%"]}]}
+    plan=plan_query(FakeLLM(respond),query,[],settings(tmp_path))
+    assert [(a.text,a.keywords) for a in plan.aspects]==[("CET1 ratio of 13.5% versus 2024",["CET1","13.5%"])]
+
+
+def test_invented_figures_are_cut_without_keywords_and_tasks_keep_a_role(tmp_path):
+    query="What about receivables and the floor?"
+    def respond(n,p):
+        return {"intent":"analytical","documents":[],
+                "aspects":[{"text":"Receivables are high quality, with 95% within 30 days."},
+                           {"text":"Revenue rose to 1,000.5 and 2,500"}],
+                "tasks":[{"operation":"lookup","query_anchor":"floor","obligation_ids":["a1"],"source_roles":["floor 0.5%"]}]}
+    plan=plan_query(FakeLLM(respond),query,[],settings(tmp_path))
+    assert not any(f in a.text for a in plan.aspects for f in ("95","1,000","1000","2,500","500"))
+    assert all(a.text.strip() for a in plan.aspects)
+    [task]=plan.tasks
+    assert task["source_roles"] and "0.5" not in " ".join(task["source_roles"])
+
+
+def test_names_with_digits_are_not_invented_figures(tmp_path):
+    # Only result-like figures (decimals, percentages, grouped thousands) count; names, dates and ordinals do not.
+    query="How are impairment provisions and capital reported for the third quarter?"
+    texts=["IFRS 9 impairment provisions in Q3","Tier 1 capital for FY 2024-25 in the 12th annual report"]
+    def respond(n,p):
+        return {"intent":"analytical","documents":[],"aspects":[{"text":t,"keywords":t.split()[:3]} for t in texts]}
+    plan=plan_query(FakeLLM(respond),query,[],settings(tmp_path))
+    assert [a.text for a in plan.aspects]==texts
+    assert [a.keywords for a in plan.aspects]==[t.split()[:3] for t in texts]
+
+
+def test_planner_tasks_lose_invented_figures_and_aspect_ids_stay_put(tmp_path):
+    # The planner's own tasks reach the writer too; and an aspect is never dropped, so task links keep pointing at
+    # the aspect the planner meant.
+    query="What was the output floor from 1 January 2025?"
+    def respond(n,p):
+        return {"intent":"factoid","documents":[],
+                "aspects":[{"text":"The floor was 0.5% from 1 January 2025","keywords":["0.5%"]},{"text":"floor phase-in"}],
+                "tasks":[{"operation":"lookup","query_anchor":"output floor","obligation_ids":["a2"],
+                          "description":"Confirm the 0.5% floor from 1 January 2025",
+                          "source_roles":["table stating 0.5%","phase-in schedule"]}]}
+    plan=plan_query(FakeLLM(respond),query,[],settings(tmp_path))
+    assert [a.aspect_id for a in plan.aspects]==["a1","a2"] and plan.aspects[1].text=="floor phase-in"
+    assert "0.5" not in plan.aspects[0].text and plan.aspects[0].text.strip()
+    [task]=plan.tasks
+    assert task["obligation_ids"]==["a2"] and "0.5" not in task["text"] and task["source_roles"]==["phase-in schedule"]
+
+
 def test_confirmed_wrong_period_cannot_reenter_route(tmp_path):
     cards=[Card("old","old.pdf",period_year=2024,sibling_group="example"),Card("new","new.pdf",period_year=2025,sibling_group="example")]
     store=MemoryStore({c.doc_id:["Example Bank capital ratio"] for c in cards},cards)
