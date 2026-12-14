@@ -159,6 +159,9 @@ function childEnv() {
     // This PC's own API: the provider quota is the only limit that matters.
     KB_QUERY_PER_HOUR: '0', KB_QUERIES_PER_DAY: '0', KB_INDEX_PER_DAY: '0' };
   if (settings().dataDir || BACKEND) env.KB_DATA_DIR = dataDir();
+  // Each query saves its working files (KB_RUN_DIR, default artifacts/runs under the code folder). Installed for all
+  // users, the code sits in Program Files, which the app cannot write to, so every query failed: keep them with the data.
+  if (BACKEND && !process.env.KB_RUN_DIR) env.KB_RUN_DIR = path.join(dataDir(), 'runs');
   if (BACKEND) Object.assign(env, { FASTEMBED_CACHE_PATH: path.join(BACKEND, 'models'), PYTHONNOUSERSITE: '1', HF_HUB_OFFLINE: '1' });
   return env;
 }
