@@ -15,6 +15,7 @@ contextBridge.exposeInMainWorld('sift', {
   saveKeys: (input) => ipcRenderer.invoke('keys:save', input),
   testKey: (provider, values) => ipcRenderer.invoke('keys:test', { provider, values }),
   index: (folder, collection) => ipcRenderer.invoke('index:start', { folder, collection }),
+  deleteCollection: (collection) => ipcRenderer.invoke('collection:delete', { collection }),
   pickFolder: () => ipcRenderer.invoke('pick:folder'),
   pickDataFolder: () => ipcRenderer.invoke('data:pick'),
   openDataFolder: () => ipcRenderer.invoke('open:data'),

@@ -661,10 +661,26 @@ function renderLibrary() {
   const rows = c.docs.map((d, i) => ({ ...d, i })).filter((d) => d.name.toLowerCase().includes(f))
     .sort((a, b) => (sortKey === 'name' ? a.name.localeCompare(b.name) : a.pages - b.pages) * sortDir);
   $('#doccount').textContent = `${fmt(rows.length)} of ${fmt(c.docs.length)}`;
+  $('#delcoll').disabled = !!c.empty;
   $('#docrows').innerHTML = rows.map((d) => `<tr><td><div class="doc-nm" title="${esc(d.name)}">${esc(d.name)}</div></td><td class="r">${fmt(d.pages)}</td></tr>`).join('');
 }
 $('#colls').addEventListener('click', (e) => { const b = e.target.closest('.coll'); if (b) setCollection(COLLS.find((x) => x.id === b.dataset.id)); });
 $('#docfilter').addEventListener('input', renderLibrary);
+// The main process asks for confirmation in a native dialog, so the page cannot delete without the user's click.
+$('#delcoll').addEventListener('click', async () => {
+  const c = S.coll;
+  if (c.empty) return;
+  if (S.indexing && S.indexing.collection === c.id) return toast(`<i class="dot warn"></i><span><b>${esc(c.name)} is still indexing.</b> Delete it when indexing ends.</span>`);
+  const btn = $('#delcoll'); btn.disabled = true;
+  try {
+    const r = await sift.deleteCollection(c.id);
+    if (r.cancelled) return;
+    if (!r.ok) return toast(`<i class="dot bad"></i><span><b>${esc(c.name)} was not deleted.</b> ${esc(r.message || '')}</span>`);
+    try { if (localStorage.getItem('coll') === c.id) localStorage.removeItem('coll'); } catch { /* storage off */ }
+    toast(`<i class="dot"></i><span><b>${esc(c.name)} deleted.</b> Its index is in the Recycle Bin; your files are untouched.</span>`);
+    // The API restarts after a delete; its 'running' event reloads the collections without this one.
+  } finally { btn.disabled = !!S.coll.empty; }
+});
 document.querySelectorAll('th [data-sort]').forEach((b) => (b.onclick = () => { const k = b.dataset.sort; sortDir = sortKey === k ? -sortDir : k === 'name' ? 1 : -1; sortKey = k; renderLibrary(); }));
 
 async function startIndex(folder) {

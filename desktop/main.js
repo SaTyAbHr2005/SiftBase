@@ -23,7 +23,7 @@ const PYTHON = process.env.SIFTBASE_PYTHON || (BACKEND ? path.join(BACKEND, 'pyt
 const dataDir = () => settings().dataDir || (BACKEND ? path.join(USER(), 'data') : path.join(ROOT, 'data'));
 const USER = () => app.getPath('userData');
 const file = (name) => path.join(USER(), name);
-const COLLECTION_RE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,63}$/;
+const { COLLECTION_RE, collectionDir } = require('./lib/collections');
 
 // ------------------------------------------------------------------ small JSON stores in the user's app folder
 function readJson(name, fallback) {
@@ -233,6 +233,7 @@ async function query({ collection, question }) {
   if (!COLLECTION_RE.test(String(collection)) || typeof question !== 'string' || !question.trim() || question.length > 32000) return { ok: false, code: 'INVALID_REQUEST', message: 'Pick a collection and type a question.' };
   if (api.state !== 'running') return { ok: false, code: 'API_' + api.state.toUpperCase(), message: api.error };
   const when = new Date().toISOString();
+  queries += 1;
   try {
     const r = await call('POST', '/query', { collection_name: collection, query: question }, 300000);
     if (r.status !== 200) {
@@ -248,14 +249,17 @@ async function query({ collection, question }) {
     const out = { ok: false, code: e.name === 'TimeoutError' ? 'TIMEOUT' : 'API_UNREACHABLE', message: e.message };
     addHistory({ when, collection, question, failed: out.code });
     return out;
-  }
+  } finally { queries -= 1; }
 }
 
 // ------------------------------------------------------------------ indexing: scripts/index_local.py, one at a time
 let indexing = null;
+let queries = 0; // questions waiting on the API: a delete restarts it, so it waits for them
+let deleting = false;
 let picked = ''; // the folder the user chose in the main process's own dialog
 async function startIndex({ folder, collection }) {
   if (indexing) return { ok: false, message: 'Another folder is being indexed.' };
+  if (deleting) return { ok: false, message: 'A collection is being deleted. Try again in a few seconds.' };
   if (!COLLECTION_RE.test(String(collection))) return { ok: false, message: 'Use letters, digits, - and _ for the collection name.' };
   try { if (!fs.statSync(folder).isDirectory() && !/\.zip$/i.test(folder)) throw new Error(); } catch { return { ok: false, message: 'Pick a folder or a ZIP file.' }; }
   // A dropped path comes from the page, so the user confirms it here, outside the page.
@@ -325,6 +329,42 @@ handle('data:pick', async () => {
   writeJson('settings.json', { ...settings(), dataDir: r.filePaths[0] });
   startApi().catch((e) => setApi('failed', e.message));
   return r.filePaths[0];
+});
+// Delete a collection: its index goes to the Recycle Bin (the indexed source files are never touched). The API holds
+// the collection's database open, so it is stopped first and started again afterwards.
+handle('collection:delete', async ({ collection }) => {
+  const found = collectionDir(dataDir(), collection);
+  if (!found.ok) return found;
+  // Deleting restarts the API, so nothing that uses it may be running: no indexing, no question, no other delete.
+  const busy = () => (deleting ? 'Another collection is being deleted.'
+    : indexing ? `${indexing.collection} is still indexing. Delete when it ends.`
+    : queries ? 'A question is still being answered. Delete when it ends.' : '');
+  if (busy()) return { ok: false, message: busy() };
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'warning', buttons: ['Move to Recycle Bin', 'Cancel'], defaultId: 1, cancelId: 1, noLink: true,
+    message: `Delete the collection ${collection}?`,
+    detail: 'Its index moves to the Recycle Bin. Your original files are not touched, and you can index the folder again later.',
+  });
+  if (response !== 0) return { ok: false, cancelled: true };
+  if (busy()) return { ok: false, message: busy() }; // something may have started while the dialog was open
+  deleting = true;
+  let error = '';
+  try {
+    const proc = api.proc;
+    setApi('starting');
+    stopApi();
+    if (proc && proc.exitCode === null && proc.signalCode === null) {
+      await new Promise((r) => { const t = setTimeout(r, 5000); proc.once('exit', () => { clearTimeout(t); r(); }); });
+    }
+    await shell.trashItem(found.dir);
+    delete names[collection];
+  } catch (e) {
+    error = e.message;
+  } finally {
+    deleting = false;
+    startApi().catch((e) => setApi('failed', e.message));
+  }
+  return error ? { ok: false, message: `Could not move it to the Recycle Bin: ${error}` } : { ok: true };
 });
 handle('open:data', () => { fs.mkdirSync(dataDir(), { recursive: true }); return shell.openPath(dataDir()); });
 

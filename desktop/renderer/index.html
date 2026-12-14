@@ -267,6 +267,10 @@ li.struck.cross .strike path{stroke-dashoffset:0}
 .search input{flex:1;background:none;border:0;outline:0;min-width:0}
 .search input::placeholder{color:var(--text-3)}
 .tbl-wrap{flex:1;overflow:auto}
+.del-row{padding:12px 18px;border-top:1px solid var(--line)}
+.btn.ghost.del-coll{width:100%;justify-content:center;color:var(--withdrawn)}
+.btn.ghost.del-coll:hover{border-color:var(--withdrawn)}
+.btn.ghost.del-coll:disabled{color:var(--text-3);border-color:var(--line);cursor:not-allowed;transform:none}
 table{width:100%;border-collapse:collapse}
 th{position:sticky;top:0;background:var(--shell);text-align:left;font:650 12px/16px var(--disp);font-stretch:92%;letter-spacing:.01em;color:var(--text-2);padding:9px 16px;border-bottom:1px solid var(--line);white-space:nowrap;z-index:1}
 th button{display:inline-flex;align-items:center;gap:4px;color:inherit;font:inherit}
@@ -461,6 +465,7 @@ tbody tr:hover{background:var(--raised)}
         <div class="pane-h"><h2>Documents</h2><span class="mono" id="doccount"></span></div>
         <label class="search"><svg class="i s"><use href="#i-ask"/></svg><span class="sr">Filter documents</span><input id="docfilter" placeholder="Filter by name"></label>
         <div class="tbl-wrap" id="docwrap"><table><thead><tr><th><button data-sort="name">Name<svg class="i s"><use href="#i-sort"/></svg></button></th><th class="r"><button data-sort="pages">Pages<svg class="i s"><use href="#i-sort"/></svg></button></th></tr></thead><tbody id="docrows"></tbody></table></div>
+        <div class="del-row"><button class="btn ghost del-coll" id="delcoll"><svg class="i s"><use href="#i-x"/></svg>Delete this collection</button></div>
       </div>
     </section>
 
