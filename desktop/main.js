@@ -7,6 +7,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { toRun } = require('./lib/run');
 
+// Windows' occlusion check can call a window on screen "hidden" (some overlay and widget apps trigger it); the page
+// then gets no animation frames, so a finished run's replay stays on its first step and the answer never opens.
+// A minimised window still counts as hidden.
+app.commandLine.appendSwitch('disable-features', 'CalculateNativeWinOcclusion');
+
 // Installed: resources/backend holds python/, site-packages/, app/ (kb, scripts) and models/ (scripts/build_backend.py).
 // From the repo: the repo itself, with the Python on PATH.
 const BACKEND = app.isPackaged ? path.join(process.resourcesPath, 'backend') : null;
