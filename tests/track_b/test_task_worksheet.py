@@ -169,6 +169,25 @@ def test_a_ten_word_heading_that_copies_the_task_is_not_printed(tmp_path):
     assert [c.section for c in draft.claims]==['','Output floor calibration from 1 January 2025','Transitional arrangements']
 
 
+def test_a_heading_that_copies_the_question_is_not_printed_without_tasks(tmp_path):
+    # run_verify60_b C32: the plan had no tasks, so the task-copy rule never ran and the heading repeated the whole
+    # question ("According to the FDIC, by what percentage did US community banks' loan-loss allowances ...").
+    from kb.query.types import QueryPlan,Aspect
+    query="According to the FDIC, by what percentage did US community banks' loan-loss allowances increase on adoption?"
+    store=MemoryStore({'d':['Allowances increased at adoption.','Adoption timing varied by bank.']})
+    ev={f'E{i+1}':Evidence(e,['a1']) for i,e in enumerate(store.elements)}
+    plan=QueryPlan('analytical',[Aspect('a1',query,['allowances'])],['d'])
+    def section(heading,i):
+        return {'heading':heading,'statements':[{'kind':'finding','text':store.elements[i].text,'obligation_ids':['a1'],
+                                                 'cites':[{'evidence_id':f'E{i+1}','span_ids':['S1']}]}]}
+    def respond(n,p):
+        if n=='answer':
+            return {'sections':[section(query,0),section('Adoption timing',1)]}
+        return {'verdicts':[{'claim_id':c['claim_id'],'verdict':'supported'} for c in p['claims']]}
+    draft=generate_answer(FakeLLM(respond),query,plan,ev,{},settings(tmp_path,analytical_writer_mode='synthesis'))
+    assert [c.section for c in draft.claims]==['','Adoption timing']
+
+
 def test_internal_evidence_ids_are_removed_from_statement_text(tmp_path):
     # run_gemma_b A20/C18: the writer put its working IDs into the prose ("(E10:S1, E2:S7)", "(citing F66, F7)"), which
     # the reader cannot use. Only parentheses holding nothing but IDs of this answer's evidence are removed.

@@ -415,7 +415,7 @@ def _without_internal_ids(text,known):
     return _ID_PARENS.sub(drop,text)
 
 
-def _premise_free_heading(heading,plan):
+def _premise_free_heading(heading,plan,query=""):
     """A writer heading that copies a task sentence restates the query with its premises (B30: "... as defined in the
     December 2017 document", "Basel Committee December 2017 timetable output floor calibration 1 January 2025") and
     the judge attaches them to every statement below it: use the task's own short heading instead, or none. Short
@@ -431,6 +431,9 @@ def _premise_free_heading(heading,plan):
     for task in plan.tasks:
         if len(mine & words(task.get("text","")))>=0.9*len(mine):
             return _task_heads(plan).get(task["id"],"")
+    # A plan without tasks has only the question to copy (run_verify60_b C32 printed the whole question as a heading).
+    if len(mine & words(query))>=0.9*len(mine):
+        return ""
     return heading
 
 
@@ -619,7 +622,7 @@ def generate_synthesis(llm,query,plan,numbered,settings,*,ctx=None,cards=None):
     for s,(payload,section) in enumerate((payload,sec) for payload,raw in raws for sec in raw["sections"]):
         rows=section.get("statements") if isinstance(section,dict) else None
         heading=section.get("heading") if isinstance(section,dict) and isinstance(section.get("heading"),str) else ""
-        heading=_premise_free_heading(heading,plan) if plan.tasks else heading
+        heading=_premise_free_heading(heading,plan,query)
         for i,row in enumerate(rows if isinstance(rows,list) else []):
             def reject(reason):
                 rejections.append({"row":f"{s}.{i}","reason":reason})
