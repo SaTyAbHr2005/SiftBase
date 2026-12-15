@@ -12,8 +12,9 @@ class QuerySettings:
     plan_catalogue_bytes: int = 12000  # about 3k tokens: small enough for the fast free models
     plan_deadline_s: float = 20  # after this the query plans from its own words; Cloudflare planning took up to 8.4 s
     # Time verification always gets, however long earlier stages took. 15 s cut gemma-4's first verify call on C18
-    # (11.8k input tokens) after a 13.7 s plan, leaving the question with no evidence at all.
-    verify_min_s: float = 30
+    # (11.8k input tokens) after a 13.7 s plan, leaving the question with no evidence at all. 30 s fits one concurrent
+    # wave of verify calls: C18 stopped there in all of five runs with 172-311 candidates unchecked.
+    verify_min_s: float = 60
     max_obligations: int = 64
     page_selection_mode: str = "local"
     local_pages_per_doc: int = 5
