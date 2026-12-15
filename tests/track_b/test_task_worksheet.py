@@ -252,7 +252,7 @@ def test_a_task_with_no_evidence_gets_no_writer_and_one_task_keeps_one_call(tmp_
     assert {r['id']:r['status'] for r in draft.worksheet}['T2']=='unresolved'
     _,calls=_two_task_case(tmp_path,['T1',None],per_task_writers=True)  # T2 has only untagged evidence: it still writes
     assert [[t['id'] for t in c['tasks']] for c in calls]==[['T1'],['T2']] and [x['id'] for x in calls[1]['evidence']]==['E2']
-    _,calls=_two_task_case(tmp_path,['T1','T2'])  # off by default: one worksheet call
+    _,calls=_two_task_case(tmp_path,['T1','T2'],per_task_writers=False)  # switched off: one worksheet call
     assert len(calls)==1 and len(calls[0]['tasks'])==2
 
 
@@ -418,3 +418,13 @@ def test_slow_planning_does_not_starve_verification_but_actual_deadline_still_ap
     ctx.started=time.monotonic()-31
     ctx.deadline=ctx.started+30
     with pytest.raises(BudgetExceeded):ctx.call('verify','Check exact source.',{'elements':[]},100)
+
+
+def test_each_task_gets_its_own_writer_by_default(monkeypatch):
+    # One writer for all tasks wrote 9-20 statements from 21-63 kept pieces (verify60 runs); 26 missed benchmark points
+    # per run were in its input but never written. Per-task writers on C18: recall .44 vs .30 (one check).
+    from kb.query.settings import QuerySettings, from_environment
+    monkeypatch.delenv("KB_PER_TASK_WRITERS", raising=False)
+    assert QuerySettings().per_task_writers and from_environment().per_task_writers
+    monkeypatch.setenv("KB_PER_TASK_WRITERS", "0")
+    assert not from_environment().per_task_writers
