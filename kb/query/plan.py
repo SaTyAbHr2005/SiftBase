@@ -210,6 +210,7 @@ def plan_query(llm, query, cards, settings, *, ctx=None, store=None):
     if len(aspects)>limit:
         limitations.append(f"Obligation budget: {len(aspects)-limit} slots omitted")
     aspects=aspects[:limit] or [fallback]
+    planned_topics=len(aspects)  # the planner's own; the slots added below for named documents do not count
     # Ensure explicit catalogue entities/periods are represented even if the model collapsed them.
     for doc_id in hints["named_docs"]:
         card=next(c for c in cards if get(c,"doc_id")==doc_id)
@@ -223,6 +224,10 @@ def plan_query(llm, query, cards, settings, *, ctx=None, store=None):
                 aspects.append(Aspect(f"a{len(aspects)+1}",query,terms(query)[:16],entity,str(period) if period else None))
             else:
                 limitations.append("Explicit entity/period slot exceeds obligation budget")
+    if intent=="factoid" and planned_topics>=3:
+        # Three or more separate topics are not one fact: the factoid budgets (12 pages) starved A20 in every run. One
+        # lookup across named documents ("ratio of Bank A and of Bank B") stays a factoid.
+        intent="analytical"
     docs=[]; reasons={}
     raw_documents=raw.get("documents",[])
     for row in raw_documents if isinstance(raw_documents,list) else []:

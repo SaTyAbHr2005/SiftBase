@@ -91,6 +91,21 @@ def test_planner_tasks_lose_invented_figures_and_aspect_ids_stay_put(tmp_path):
     assert task["obligation_ids"]==["a2"] and "0.5" not in task["text"] and task["source_roles"]==["phase-in schedule"]
 
 
+def test_a_plan_with_three_or_more_aspects_is_not_a_factoid(tmp_path):
+    # A20 (four-part lender question) was planned 'factoid' in all 7 saved runs, so it got the factoid budgets: replayed
+    # offline, 102 passages reached verification instead of 208, and 9 of its 55 benchmark points instead of 16.
+    def plan_with(n):
+        return lambda name,p:{"intent":"factoid","documents":[],"aspects":[{"text":f"topic {c}"} for c in "abcd"[:n]]}
+    assert plan_query(FakeLLM(plan_with(3)),"q",[],settings(tmp_path)).intent=="analytical"
+    assert plan_query(FakeLLM(plan_with(2)),"q",[],settings(tmp_path)).intent=="factoid"
+    # Aspects added for named documents are not the planner's topics: one lookup over two named banks stays a factoid.
+    cards=[Card("a","bank_a.pdf",issuer="Bank A"),Card("b","bank_b.pdf",issuer="Bank B")]
+    store=MemoryStore({"a":["Bank A CET1 ratio 14%"],"b":["Bank B CET1 ratio 12%"]},cards)
+    lookup=lambda name,p:{"intent":"factoid","documents":[],"aspects":[{"text":"CET1 ratio"}]}
+    plan=plan_query(FakeLLM(lookup),"What was the CET1 ratio of Bank A and of Bank B?",cards,settings(tmp_path),store=store)
+    assert len(plan.aspects)>=3 and plan.intent=="factoid"
+
+
 def test_confirmed_wrong_period_cannot_reenter_route(tmp_path):
     cards=[Card("old","old.pdf",period_year=2024,sibling_group="example"),Card("new","new.pdf",period_year=2025,sibling_group="example")]
     store=MemoryStore({c.doc_id:["Example Bank capital ratio"] for c in cards},cards)
