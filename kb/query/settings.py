@@ -15,6 +15,9 @@ class QuerySettings:
     # (11.8k input tokens) after a 13.7 s plan, leaving the question with no evidence at all. 30 s fits one concurrent
     # wave of verify calls: C18 stopped there in all of five runs with 172-311 candidates unchecked.
     verify_min_s: float = 60
+    # Longest one verify call may run. Without it a hung call held its wave to the end of the window (C18 at 60 s).
+    # 417 successful verify calls in seven runs: p99 23.4 s, slowest 41 s (one call).
+    verify_call_s: float = 30
     max_obligations: int = 64
     page_selection_mode: str = "local"
     local_pages_per_doc: int = 5

@@ -271,6 +271,10 @@ def verify_elements(llm,store,plan,query,middle,settings,*,ctx=None,_allow_task_
                 work[batch_index:batch_index]=parts
                 report["split_retries"]=1
                 continue
+            # One failed or timed-out call must not end verification: the next wave still runs if this one found
+            # something new (worth_another_wave), so a provider that fails every call still stops after one wave.
+            if waves and getattr(raw,"code",None)!="MODEL_SCHEMA":
+                continue
             if not stopped:
                 stopped=True
                 report["limitations"].append("Verification stopped after a provider/schema failure")

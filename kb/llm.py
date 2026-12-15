@@ -267,8 +267,11 @@ class ChainLLM(LLM):
                     # if it ends within the poll budget and leaves that provider at least half the time left to write.
                     now = time.monotonic()
                     wait = min(MAX_PACE_WAIT_S - 1, (getattr(self, "deadline", float("inf")) - now) / 2)
-                    if name in WRITER_CALLS and any(p.label not in failed_here and now < _cooling_until(p) <= now + wait
-                                                    for p, _ in usable[:i]):
+                    # Verify waits only for the short pause a deadline-cut call leaves (its fallbacks fail every batch);
+                    # after a server error it still moves on.
+                    longest = wait if name in WRITER_CALLS else min(wait, DEADLINE_CUT_COOLDOWN_S) if name == "verify" else 0
+                    if any(p.label not in failed_here and now < _cooling_until(p) <= now + longest
+                           for p, _ in usable[:i]):
                         break
                     if _cooling_until(provider) > now or not _take_tokens(provider, estimate + min(limit, PACE_OUTPUT_TOKENS)):
                         continue

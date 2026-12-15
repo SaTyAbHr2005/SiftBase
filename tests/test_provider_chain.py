@@ -515,3 +515,18 @@ def test_a_collection_name_with_a_trailing_newline_is_refused(tmp_path):
     settings = get_settings(data_dir=tmp_path)
     with pytest.raises(KBError, match="collection_name"):
         index_collection(tmp_path / "none.zip", "name\n", settings=settings, llm=None, embedder=None)
+
+
+def test_verify_waits_out_the_short_pause_a_cut_call_leaves(tmp_path, post, monkeypatch):
+    # A verify call cut at its own 30 s limit pauses the provider for 5 s; without waiting, the next wave of verify
+    # calls went to free fallbacks that fail every verify batch.
+    calls, replies = post
+    now = [1000.0]
+    monkeypatch.setattr(llm_mod.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(llm_mod.time, "sleep", lambda s: now.__setitem__(0, now[0] + s))
+    replies[A.url], replies[B.url] = Reply(), Reply()
+    llm = chain(tmp_path, A, B)
+    llm.deadline = now[0] + 30
+    llm_mod._cool(A, llm_mod.DEADLINE_CUT_COOLDOWN_S)
+    assert llm.complete_json("s", "u", name="verify") == {"ok": True}
+    assert calls == [A.url] and now[0] >= 1000 + llm_mod.DEADLINE_CUT_COOLDOWN_S

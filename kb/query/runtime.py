@@ -49,6 +49,17 @@ class QueryRuntime:
         if time.monotonic() >= self.started + share * (self.deadline - self.started):
             raise BudgetExceeded("Query deadline exhausted")
 
+    def _request_deadline(self, name, max_tokens, in_wave):
+        if name in FINAL:
+            # The answer and claim check are never cut by the query deadline: losing them discards paid evidence.
+            return max(self.deadline, time.monotonic() + max(FINAL_GRACE_S, 15 + max_tokens / FINAL_TOKENS_PER_S))
+        if name == "plan":
+            return self._plan_deadline()
+        if name == "verify" and in_wave:
+            # A wave waits for its slowest call: one hung call must not hold it to the end of the window.
+            return min(self.deadline, time.monotonic() + value(self.settings, "verify_call_s"))
+        return self.deadline
+
     def _plan_deadline(self):
         return min(self.deadline, self.started + value(self.settings, "plan_deadline_s"))
 
@@ -106,6 +117,8 @@ class QueryRuntime:
             ctxs = [contextvars.copy_context() for _ in jobs]
             # 12 workers: a 12-batch verification runs in one wave (two waves of 6 took ~14 s).
             with ThreadPoolExecutor(max_workers=min(12, len(jobs) or 1)) as pool:
+                for job in jobs:
+                    job["in_wave"] = True
                 ran = list(pool.map(lambda pair: pair[0].run(self._run_safe, pair[1], self._clone()), zip(ctxs, jobs)))
         return ran + results
 
@@ -185,9 +198,7 @@ class QueryRuntime:
             with self.sink.span(name, as_type="generation", input=job["payload"],
                                 model=getattr(llm, "model", None)) as span:
                 if hasattr(llm, "set_request_deadline"):
-                    # The answer and claim check are never cut by the query deadline: losing them discards paid evidence.
-                    grace = max(FINAL_GRACE_S, 15 + max_tokens / FINAL_TOKENS_PER_S)
-                    llm.set_request_deadline(max(self.deadline, time.monotonic() + grace) if name in FINAL else self._plan_deadline() if name == "plan" else self.deadline)
+                    llm.set_request_deadline(self._request_deadline(name, max_tokens, job.get("in_wave", False)))
                 result = llm.complete_json(job["system"], job["user"], name=name, max_tokens=max_tokens)
                 if not isinstance(result, dict):
                     raise QueryError("MODEL_SCHEMA", "Expected a JSON object", 503)
