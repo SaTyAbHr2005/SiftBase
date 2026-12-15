@@ -108,3 +108,30 @@ def test_real_fastembed_adapter_counts_unseen_tail_and_scores_windows(tmp_path):
     el=Element("long","a",1,0,"text","",text)
     _,middle,report=element_triage([Candidate(el,["a1"],["hybrid"])],plan(),ranker,settings(tmp_path,max_ce_pairs=20))
     assert report["pairs"]>=2 and report["scored"]==1 and middle[0].ce_score is not None
+
+
+def test_a_bare_number_column_repeating_labelled_rows_is_not_verified(tmp_path):
+    # A20 p72: the cash-flow table was extracted twice, once as labelled rows and once as a column of bare numbers. The
+    # column used verifier slots (18 of 204 checked pieces in A20) and the verifier cannot tell what its numbers are.
+    rows=Element("r","a",72,4,"text","","Cash Flow post working capital changes 545.30 444.43\nDirect Tax Paid 193.62 172.84\n"
+                 "Net Cash Flow from Operating Activities (A) 351.68 271.58")
+    column=Element("c","a",72,5,"text","","(50.57)\n\n545.30\n193.62\n351.68\n\n444.43\n172.84\n271.58")
+    lone=Element("l","a",73,1,"text","","118.40\n92.10\n77.35")  # no labelled copy anywhere: kept
+    _,middle,report=element_triage([Candidate(e,["a1"],["hybrid"]) for e in (rows,column,lone)],plan(),None,settings(tmp_path))
+    assert [c.element.element_id for c in middle]==["r","l"] and report["number_columns_dropped"]==1
+
+
+def test_a_number_column_is_kept_when_its_values_only_appear_inside_other_numbers(tmp_path):
+    # '0.5' is inside '10.5' and '12' inside '2012': substring matching dropped a real results column.
+    rows=Element("r","a",9,1,"text","","Years 2012 2015 2018\nScores 10.5 10.7 10.9")
+    column=Element("c","a",9,2,"text","","0.5\n0.7\n0.9\n12\n15")
+    _,middle,report=element_triage([Candidate(e,["a1"],["hybrid"]) for e in (rows,column)],plan(),None,settings(tmp_path))
+    assert [c.element.element_id for c in middle]==["r","c"] and report["number_columns_dropped"]==0
+
+
+def test_a_dropped_number_column_passes_its_tags_to_the_labelled_rows(tmp_path):
+    rows=Element("r","a",72,4,"text","","Direct Tax Paid 193.62 172.84\nNet Cash Flow from Operating Activities (A) 351.68 271.58")
+    column=Element("c","a",72,5,"text","","193.62\n351.68\n172.84\n271.58")
+    cands=[Candidate(rows,["a1"],["hybrid"]),Candidate(column,["a2"],["task_role:T2"])]
+    _,middle,_=element_triage(cands,plan(),None,settings(tmp_path))
+    assert len(middle)==1 and set(middle[0].aspect_ids)=={"a1","a2"} and "task_role:T2" in middle[0].sources

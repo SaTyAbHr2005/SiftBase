@@ -1,6 +1,7 @@
 """M7: relevance ordering only; logits never auto-verify factual support."""
 from dataclasses import replace
 import math
+import re
 from .settings import value, budget
 from .utils import get, estimate_tokens
 
@@ -43,9 +44,54 @@ def _windows(query,text,count,max_tokens):
         start=max(start+1,end-min(80,(end-start)//5))
 
 
+_NUMBER_LINE=re.compile(r"\(?-?[\d,]*\d(?:\.\d+)?\)?%?")
+_NUMBER=re.compile(r"(?<![\d.,])\d[\d,]*(?:\.\d+)?(?![\d])")
+
+
+def _repeated_number_columns(candidates):
+    """Bare number columns whose numbers (80%+) are already in another candidate of the same page.
+
+    Some PDF tables are extracted twice: labelled rows, and the value columns again without labels. The column
+    tells the verifier nothing (it cannot see what the numbers are) and takes a verification slot. Numbers are
+    compared whole ('0.5' is not in '10.5'), and only figures with a decimal or 3+ digits count. Returns
+    {id(column): candidate that keeps its tags}."""
+    drop={}
+    figure=lambda n: "." in n or len(n.replace(",",""))>=3
+    for c in candidates:
+        lines=[l.strip() for l in (get(c.element,"text") or "").split("\n") if l.strip()]
+        numbers=[l for l in lines if _NUMBER_LINE.fullmatch(l)]
+        if len(lines)<3 or len(numbers)<0.6*len(lines):
+            continue
+        values=[m for l in numbers for m in _NUMBER.findall(l) if figure(m)]
+        if len(values)<3:
+            continue
+        page=(get(c.element,"doc_id"),get(c.element,"page_no"))
+        best=None;best_hits=0
+        for o in candidates:
+            if o is c or id(o) in drop or (get(o.element,"doc_id"),get(o.element,"page_no"))!=page:
+                continue
+            found=set(_NUMBER.findall(get(o.element,"text") or ""))
+            hits=sum(v in found for v in values)
+            if hits>best_hits:
+                best,best_hits=o,hits
+        if best is not None and best_hits>=0.8*len(values):
+            # Most, not all: the A20 column also carried one subtotal the labelled rows put elsewhere on the page.
+            drop[id(c)]=best
+    return drop
+
+
 def element_triage(candidates,plan,reranker,settings):
     candidates=[replace(c) for c in candidates]
     report={"scored":0,"pairs":0,"auto_kept":0,"auto_dropped":0,"dropped_budget":0,"scores":[],"limitations":[]}
+    columns=_repeated_number_columns(candidates)
+    for c in candidates:
+        if id(c) in columns:
+            # The rows that hold its numbers take over its aspects and search sources (task tags stay findable).
+            keeper=columns[id(c)]
+            keeper.aspect_ids=list(dict.fromkeys(keeper.aspect_ids+c.aspect_ids))
+            keeper.sources=list(dict.fromkeys(keeper.sources+c.sources))
+    candidates=[c for c in candidates if id(c) not in columns]
+    report["number_columns_dropped"]=len(columns)
     counter=_counter(reranker) if reranker is not None else None
     if reranker is not None and counter is None:
         report["limitations"].append("Reranker skipped: actual pair tokenizer unavailable; no character truncation substituted")
