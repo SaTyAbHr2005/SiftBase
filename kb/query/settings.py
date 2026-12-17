@@ -68,8 +68,9 @@ class QuerySettings:
     analytical_writer_mode: str = "extractive"
     # One writer call per task (its own tagged evidence and statement budget) instead of one worksheet call for all
     # tasks: a single call wrote 6-12 statements for 4 tasks, and in the verify60 runs 26 missed benchmark points per run
-    # were in its input but never written. KB_PER_TASK_WRITERS=0 restores the single call.
-    per_task_writers: bool = True
+    # were in its input but never written. Off by default: as default (two runs) the task writers repeated each other's
+    # sections and precision fell 67.6 -> 59.4 at equal recall. KB_PER_TASK_WRITERS=1 turns them on.
+    per_task_writers: bool = False
     ledger_extraction_mode: str = "integrated"
     ledger_output_tokens: int = 8000
     ledger_quote_chars: int = 30000
@@ -104,7 +105,7 @@ def from_environment():
     return QuerySettings(ledger_extraction_mode=os.getenv("KB_LEDGER_EXTRACTION","integrated"),analytical_writer_mode=os.getenv("KB_ANALYTICAL_WRITER","synthesis"),metadata_navigation_enabled=os.getenv("KB_METADATA_NAVIGATION","1")!="0",page_selection_mode=os.getenv("KB_PAGE_SELECTION","local"),artifact_dir=Path(os.getenv("KB_RUN_DIR", "artifacts/runs")),
                          strict_observability=os.getenv("KB_REQUIRE_LANGFUSE", "1") != "0",
                          query_deadline_s=float(os.getenv("KB_QUERY_DEADLINE_S", "30")),
-                         per_task_writers=os.getenv("KB_PER_TASK_WRITERS", "1") != "0")
+                         per_task_writers=os.getenv("KB_PER_TASK_WRITERS", "0") == "1")
 
 
 class SharedQuerySettings:

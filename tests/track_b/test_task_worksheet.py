@@ -420,11 +420,11 @@ def test_slow_planning_does_not_starve_verification_but_actual_deadline_still_ap
     with pytest.raises(BudgetExceeded):ctx.call('verify','Check exact source.',{'elements':[]},100)
 
 
-def test_each_task_gets_its_own_writer_by_default(monkeypatch):
-    # One writer for all tasks wrote 9-20 statements from 21-63 kept pieces (verify60 runs); 26 missed benchmark points
-    # per run were in its input but never written. Per-task writers on C18: recall .44 vs .30 (one check).
+def test_one_writer_for_all_tasks_by_default(monkeypatch):
+    # Per-task writers as default (acc a+b runs) matched more points but repeated each other's sections: extras on the
+    # three multi-task questions rose from 18-22 to 59-60 per run, answer precision 67.6 -> 59.4 (2-run means).
     from kb.query.settings import QuerySettings, from_environment
     monkeypatch.delenv("KB_PER_TASK_WRITERS", raising=False)
-    assert QuerySettings().per_task_writers and from_environment().per_task_writers
-    monkeypatch.setenv("KB_PER_TASK_WRITERS", "0")
-    assert not from_environment().per_task_writers
+    assert not QuerySettings().per_task_writers and not from_environment().per_task_writers
+    monkeypatch.setenv("KB_PER_TASK_WRITERS", "1")
+    assert from_environment().per_task_writers
